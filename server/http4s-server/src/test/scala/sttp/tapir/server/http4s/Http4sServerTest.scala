@@ -102,20 +102,21 @@ class Http4sServerTest[R >: Fs2Streams[IO] & WebSockets] extends TestSuite with 
       createServerTest.testServer(
         endpoint.out(streamBinaryBody(Fs2Streams[IO])(CodecFormat.OctetStream())),
         "streaming should send data according to producer stream rate"
-      )((_: Unit) => IO(Right(fs2.Stream.awakeEvery[IO](1.second).take(10).map(_.toString()).through(fs2.text.utf8.encode)))) {
-        (backend, baseUri) =>
-          basicRequest
-            .get(baseUri)
-            .response(
-              asStream(Fs2Streams[IO])(bs => {
-                bs.through(fs2.text.utf8.decode).mapAccumulate(0)((pings, currentTime) => (pings + 1, currentTime)).compile.last
-              })
-            )
-            .send(backend)
-            .map(_.body match {
-              case Right(Some((pings, _))) => pings should be >= 2
-              case wrongResponse           => fail(s"expected to get count of received data chunks, instead got $wrongResponse")
+      )((_: Unit) =>
+        IO(Right(fs2.Stream.awakeEvery[IO](1.second).take(10).map(_.toString()).through(fs2.text.utf8.encode)))
+      ) { (backend, baseUri) =>
+        basicRequest
+          .get(baseUri)
+          .response(
+            asStream(Fs2Streams[IO])(bs => {
+              bs.through(fs2.text.utf8.decode).mapAccumulate(0)((pings, currentTime) => (pings + 1, currentTime)).compile.last
             })
+          )
+          .send(backend)
+          .map(_.body match {
+            case Right(Some((pings, _))) => pings should be >= 2
+            case wrongResponse           => fail(s"expected to get count of received data chunks, instead got $wrongResponse")
+          })
       },
       createServerTest.testServer(
         endpoint.out(serverSentEventsBody[IO]),
