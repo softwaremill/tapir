@@ -37,7 +37,7 @@ object Versions {
   val iron = "3.4.1"
   val enumeratum = "1.9.8"
   val zio = "2.1.27"
-  val zioHttp = "3.11.6"
+  val zioHttp = "3.12.0"
   val zioInteropCats = "23.1.0.15"
   val zioInteropReactiveStreams = "2.0.2"
   val zioJson = "1.1.3"
