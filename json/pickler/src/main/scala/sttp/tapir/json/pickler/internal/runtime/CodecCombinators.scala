@@ -113,10 +113,10 @@ object CodecCombinators {
       def nullValue: Either[A, B] = null
       def decodeValue(in: JsonReader, default: Either[A, B]): Either[A, B] = {
         val raw = in.readRawValAsBytes()
-        try Right(readFromArrayReentrant(raw, Pickler.defaultReaderConfig)(right))
+        try Right(readFromArrayReentrant(raw, Pickler.defaultReaderConfig)(using right))
         catch {
           case NonFatal(rightFailure) =>
-            try Left(readFromArrayReentrant(raw, Pickler.defaultReaderConfig)(left))
+            try Left(readFromArrayReentrant(raw, Pickler.defaultReaderConfig)(using left))
             catch { case NonFatal(_) => throw rightFailure }
         }
       }

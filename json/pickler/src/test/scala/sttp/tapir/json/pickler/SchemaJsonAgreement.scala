@@ -5,7 +5,7 @@ import sttp.tapir.SchemaType.*
 import sttp.tapir.{Schema, Validator}
 
 /** Checks that a JSON document has the shape a tapir `Schema` advertises: field names, optionality, discriminator field and values,
-  * enumeration values, primitive kinds. Returns every mismatch found, with a JSON path.
+  * enumeration values, primitive kinds, date and uuid formats. Returns every mismatch found, with a JSON path.
   *
   * This is the property the module exists for -- the codec and the schema come from one expansion, so the JSON the former writes must
   * always be the JSON the latter documents -- and the one thing no per-fixture string assertion can establish in general.
@@ -98,7 +98,8 @@ object SchemaJsonAgreement {
         }
       case SString() =>
         j match {
-          case ujson.Str(str) =>
+          case ujson.Str(str) if s.format.contains("uuid") && !Uuid.matches(str) => List(s"$path: '$str' is not a uuid")
+          case ujson.Str(str)                                                    =>
             enumerations(s.validator).flatMap { e =>
               val allowed = e.possibleValues.map(v => e.encode.flatMap(_.apply(v)).map(_.toString).getOrElse(v.toString))
               if (allowed.contains(str)) Nil else List(s"$path: '$str' is not one of the documented enumeration values $allowed")
@@ -115,12 +116,23 @@ object SchemaJsonAgreement {
           case _: ujson.Bool => Nil
           case other         => List(s"$path: expected a boolean, got ${kind(other)}")
         }
-      case SBinary() | SDate() | SDateTime() =>
+      case SDate()     => formatted(j, path, "an RFC 3339 full-date", Rfc3339Date)
+      case SDateTime() => formatted(j, path, "an RFC 3339 date-time", Rfc3339DateTime)
+      case SBinary()   =>
         j match {
           case _: ujson.Str => Nil
           case other        => List(s"$path: expected a string, got ${kind(other)}")
         }
     }
+
+  private val Rfc3339Date = """\d{4}-\d{2}-\d{2}""".r
+  private val Rfc3339DateTime = """\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})""".r
+  private val Uuid = """[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}""".r
+
+  private def formatted(j: ujson.Value, path: String, expected: String, format: scala.util.matching.Regex): List[String] = j match {
+    case ujson.Str(str) if format.matches(str) => Nil
+    case other                                 => List(s"$path: expected $expected, got $other")
+  }
 
   private def enumerations(v: Validator[?]): List[Validator.Enumeration[Any]] = v match {
     case e: Validator.Enumeration[?] => List(e.asInstanceOf[Validator.Enumeration[Any]])

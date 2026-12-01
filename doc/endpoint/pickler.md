@@ -69,9 +69,11 @@ given Pickler[Address] = Pickler.derived(using PicklerConfiguration.default.with
 val personPickler: Pickler[Person] = Pickler.derived
 ```
 
-The override must be a plain `given` or `implicit val`. An `inline given` or `inline def` that calls `Pickler.derived` is not used for nested types. A type alias and the type it aliases are treated as the same type, so a `given Pickler[UUID]` also applies to a field typed `Id` where `type Id = UUID`.
+A type alias and the type it aliases are treated as the same type, so a `given Pickler[UUID]` also applies to a field typed `Id` where `type Id = UUID`.
 
 A `given` pickler for a type with a sealed parent (e.g. a case of a sealed trait or enum) is not used when that type is nested in another type; provide one for the parent type instead.
+
+A `given` pickler for a nested type that refers back to the type being derived (e.g. two case classes referring to each other) is not used if it comes from `derives Pickler`, or from a local or `inline` given defined as `Pickler.derived`: that type is derived together with the outer one.
 
 ## Automatic derivation
 
@@ -106,7 +108,7 @@ inline given customConfiguration: PicklerConfiguration =
     .withSnakeCaseMemberNames
 ```
 
-The configuration is evaluated at compile time. Define it as an `inline given`, built from `PicklerConfiguration.default` and its `with*` methods. A non-inline `given` works only if it is local to a method, comes from a compiled library, or `-Yretain-trees` is set. Functions passed to `withToEncodedName` or `toDiscriminatorValue` are also evaluated at compile time. They may only call `java.lang.String` methods (`_.toUpperCase`, `n => n.toLowerCase.concat("_")`); string `+` and `StringOps` (`.reverse`, `.capitalize`) don't work. This also applies to `Pickler.schemaFor[T]`.
+The configuration is evaluated at compile time. Define it as an `inline given`, built from `PicklerConfiguration.default` and its `with*` methods. A non-inline `given` works only if it is local to a method, comes from a compiled library, or `-Yretain-trees` is set. Functions passed to `withToEncodedName` or `toDiscriminatorValue` are also evaluated at compile time. They must be single expressions over the name and library code (`_.toUpperCase`, `_.capitalize`, `n => n + "_"`), without `match` or `if`, and can't use values or methods defined in the same module. This also applies to `Pickler.schemaFor[T]`.
 
 ## Enums / sealed traits / coproducts
 
@@ -305,6 +307,8 @@ Note that a bare `given JsonValueCodec[X]` for a case class or sealed hierarchy 
 * Tuples are not supported: a tuple would be documented as an object and written as an array. Use a case class.
 * To log the derivation, import `sttp.tapir.json.pickler.debug.logDerivationForPickler`, or set `-Xmacro-settings:tapirPickler.logDerivation=true`.
 * The derivation times out after 60 seconds. Change this with `-Xmacro-settings:tapirPickler.timeout=<value>` (seconds, or a duration such as `30s`).
+* An invalid `tapirPickler.timeout` or `tapirPickler.logDerivation` value fails compilation; an unknown `tapirPickler.*` key causes a warning at every derivation.
+* To profile the derivation, add `-Xmacro-settings:hearth.mioBenchmarkScopes=true`: the derivation log (see above) then shows the time spent in each step. Adding `-Xmacro-settings:hearth.mioBenchmarkFlameGraphDir=<dir>` also writes a [speedscope](https://www.speedscope.app) flame graph for each derivation to `<dir>`.
 * To change jsoniter-scala's decoding settings, put a `given ReaderConfig` in scope where the codec is created (`jsonBody`, `jsonQuery`, `toCodec`, …), e.g. `given ReaderConfig = Pickler.defaultReaderConfig.withMaxCharBufSize(16 * 1024 * 1024)`. Values inside an `Either` always use `Pickler.defaultReaderConfig`.
 * When decoding, a `Map` or `Set` with more than 1024 entries is rejected (jsoniter-scala's guard against hash-collision attacks). To allow more, provide a `given Pickler` for that type using `Pickler.fromSchemaAndCodec`, with a codec that has a higher `mapMaxInsertNumber` / `setMaxInsertNumber`.
 * `import sttp.tapir.json.pickler.given` brings a `given JsonCodec[T]` for every `T` with a `Pickler`. If another JSON integration's codecs (e.g. `sttp.tapir.json.circe.*`) are also imported, `JsonCodec[T]` becomes ambiguous for types supported by both.

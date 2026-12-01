@@ -23,7 +23,7 @@ private[pickler] trait PlatformSupport { this: MacroCommons =>
   /** `(x: String) => x match { case "k1" => "v1"; ...; case other => other }` — for `withAdtLeafClassNameMapper`. */
   protected def stringFunction(pairs: List[(String, String)]): Expr[String => String]
 
-  /** The name jsoniter hands to `adtLeafClassNameMapper` for this leaf: `Symbol.fullName`, module `$` stripped. */
+  /** The name jsoniter hands to `adtLeafClassNameMapper` for this leaf, e.g. `pkg.Outer.Inner` (no object `$`). */
   protected def jsoniterLeafName[A: Type]: String
 
   /** The type arguments of `A`, flattened and fully qualified the way tapir core's `SNameMacros.extractTypeArguments` does it:
@@ -31,8 +31,8 @@ private[pickler] trait PlatformSupport { this: MacroCommons =>
     */
   protected def flattenedTypeArguments[A: Type]: List[String]
 
-  /** The key under which `A` is memoised throughout a derivation (codec vals, visited set, user-pickler memo, name overrides): its
-    * *dealiased* printed form, so that `type Id = UUID` and `UUID` share one entry.
+  /** The name of `A`'s schema in the `ValDefsCache`: its *dealiased* printed form, so that `type Id = UUID` and `UUID` share one entry. Not
+    * unique (two local classes of the same name print the same), which is fine there: the cache also compares types.
     */
   protected def typeKey[A: Type]: String
 
@@ -81,9 +81,8 @@ private[pickler] trait PlatformSupport { this: MacroCommons =>
     */
   protected def dereferenceStable[A: Type](expr: Expr[A]): Option[Expr[A]]
 
-  /** `f(name = a)` rewritten as `f(a)`, everywhere in the tree. Hearth's `semiEval` does not see through named arguments, and
-    * `withToEncodedName(toEncodedName = _.toUpperCase)` is a natural thing to write. Only sound when the named arguments are already in
-    * parameter order, which holds for every single-parameter `with*` builder.
+  /** Whether `expr`, a summoned pickler, comes from `derives Pickler` or is a `Pickler.derived` call, possibly expanded or behind a given
+    * whose tree is available (see [[dereferenceStable]]).
     */
-  protected def dropNamedArgs[A: Type](expr: Expr[A]): Expr[A]
+  protected def isDerivedPickler(expr: UntypedExpr): Boolean
 }

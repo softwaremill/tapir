@@ -18,7 +18,7 @@ object Versions {
   val pekkoStreams = "1.7.1"
   val swaggerUi = "5.33.2"
   val upickle = "4.4.3"
-  val hearth = "0.4.2"
+  val hearth = "0.4.6"
   val playJson = "3.0.1"
   val play29Json = "3.0.6"
   val finatra = "24.2.0"
@@ -69,6 +69,6 @@ object Versions {
   val nettyAll = "4.2.18.Final"
   val logback = "1.6.5"
   val slf4j = "2.0.20"
-  val jsoniter = "2.41.5"
+  val jsoniter = "2.43.0"
   val otel4s = "1.1.0"
 }

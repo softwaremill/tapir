@@ -84,8 +84,15 @@ private[pickler] trait AnnotationSupport { this: MacroCommons & StdExtensions =>
       Type[Base].unsortedMethods.filter(_.name == memberName).flatMap(m => declared(m.annotations))
     }
 
-  // the compiler lists annotations in reverse declaration order
-  private def declared(annotations: List[Expr_??]): List[Expr_??] = annotations.reverse
+  private lazy val JavaAnnotationT: Type[java.lang.annotation.Annotation] = Type.of[java.lang.annotation.Annotation]
+
+  // The compiler lists annotations in reverse declaration order. Java annotations (e.g. `@FunctionalInterface` on an interface of a Java
+  // enum) are interfaces, so the generated code could not instantiate them.
+  private def declared(annotations: List[Expr_??]): List[Expr_??] =
+    annotations.reverse.filterNot { annotation =>
+      import annotation.Underlying as Ann
+      Type[Ann] <:< JavaAnnotationT
+    }
 
   /** Base classes of `A`, excluding `A` itself and the universal/`scala.*` ancestors that carry nothing useful. */
   private def baseClassesOf[A: Type]: List[??] =

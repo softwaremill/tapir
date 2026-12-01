@@ -1,8 +1,13 @@
 package sttp.tapir.json.pickler
 
 import org.scalacheck.{Arbitrary, Gen}
+import sttp.tapir.{FieldName, ValidationResult}
+import sttp.tapir.DecodeResult.Error.JsonError
 
+import java.time.*
 import java.util.UUID
+import java.util.concurrent.TimeUnit
+import scala.deriving.Mirror
 
 /** ScalaCheck generators for the fixtures, shared by `SchemaCodecAgreementTest` and `DifferentialOracleTest`.
   *
@@ -12,6 +17,46 @@ import java.util.UUID
 /** Fixtures that exist only for the property-based suites. */
 object PropertyFixtures {
   case class ErrorCodeHolder(fieldA: Fixtures.ErrorCode, fieldB: String)
+  case class TimeLeaves(
+      instant: Instant,
+      date: LocalDate,
+      dateTime: LocalDateTime,
+      offsetDateTime: OffsetDateTime,
+      zonedDateTime: ZonedDateTime,
+      duration: Duration,
+      uuid: UUID
+  )
+  case class Wide(
+      f1: Int,
+      f2: Int,
+      f3: Int,
+      f4: Int,
+      f5: Int,
+      f6: Int,
+      f7: Int,
+      f8: Int,
+      f9: Int,
+      f10: Int,
+      f11: Int,
+      f12: Int,
+      f13: Int,
+      f14: Int,
+      f15: Int,
+      f16: Int,
+      f17: Int,
+      f18: Int,
+      f19: Int,
+      f20: Int,
+      f21: Int,
+      f22: Int,
+      f23: Int,
+      f24: Int
+  )
+  case class MultipleParameterLists(a: Int)(val b: String)
+  case class WithJavaEnums(day: DayOfWeek, unit: TimeUnit)
+  sealed trait Opt[+A]
+  case class Present[A](value: A) extends Opt[A]
+  case object Absent extends Opt[Nothing]
 }
 
 object Generators {
@@ -29,6 +74,50 @@ object Generators {
   given Arbitrary[String] = Arbitrary(genString)
 
   given Arbitrary[UUID] = Arbitrary(Gen.uuid)
+
+  // Years 1900-2100, so that every value is within RFC 3339's four-digit years; some on whole minutes, which `toString` writes without seconds.
+  private val genInstant: Gen[Instant] = for {
+    seconds <- Gen.choose(-2208988800L, 4102444800L)
+    wholeMinute <- Arbitrary.arbitrary[Boolean]
+    nanos <- if (wholeMinute) Gen.const(0) else Gen.choose(0, 999999999)
+  } yield Instant.ofEpochSecond(if (wholeMinute) seconds / 60 * 60 else seconds, nanos)
+  private val genOffset: Gen[ZoneOffset] = Gen.choose(-72, 72).map(quarters => ZoneOffset.ofTotalSeconds(quarters * 900))
+
+  given Arbitrary[TimeLeaves] = Arbitrary(
+    for {
+      instant <- genInstant
+      offset <- genOffset
+      duration <- Gen.zip(Gen.choose(-1000000000L, 1000000000L), Gen.choose(0, 999999999))
+      uuid <- Gen.uuid
+    } yield {
+      val dateTime = instant.atOffset(offset)
+      TimeLeaves(
+        instant,
+        dateTime.toLocalDate,
+        dateTime.toLocalDateTime,
+        dateTime,
+        dateTime.toZonedDateTime,
+        Duration.ofSeconds(duration._1, duration._2),
+        uuid
+      )
+    }
+  )
+  given Arbitrary[Wide] = Arbitrary(
+    Gen.listOfN(24, Arbitrary.arbitrary[Int]).map(fs => summon[Mirror.ProductOf[Wide]].fromProduct(Tuple.fromArray(fs.toArray[Any])))
+  )
+  given Arbitrary[MultipleParameterLists] = Arbitrary(
+    for (a <- Arbitrary.arbitrary[Int]; b <- genString) yield MultipleParameterLists(a)(b)
+  )
+  given Arbitrary[WithJavaEnums] = Arbitrary(
+    for (day <- Gen.oneOf(DayOfWeek.values.toSeq); unit <- Gen.oneOf(TimeUnit.values.toSeq)) yield WithJavaEnums(day, unit)
+  )
+  given Arbitrary[Opt[Int]] = Arbitrary(Gen.oneOf(Gen.const(Absent), Arbitrary.arbitrary[Int].map(Present(_))))
+  given Arbitrary[ValidationResult] = Arbitrary(
+    Gen.oneOf(Gen.const(ValidationResult.Valid), Gen.listOf(genString).map(ValidationResult.Invalid(_)))
+  )
+  given Arbitrary[JsonError] = Arbitrary(
+    for (msg <- genString; path <- Gen.listOf(Gen.zip(genString, genString).map(FieldName(_, _)))) yield JsonError(msg, path)
+  )
 
   given Arbitrary[FlatClass] = Arbitrary(for (a <- Arbitrary.arbitrary[Int]; b <- genString) yield FlatClass(a, b))
   given Arbitrary[InnerClass] = Arbitrary(Arbitrary.arbitrary[Int].map(InnerClass(_)))

@@ -1,24 +1,11 @@
 package sttp.tapir.json.pickler.internal.compiletime
 
 import hearth.MacroCommons
+import hearth.fp.effect.*
+import hearth.fp.instances.*
+import hearth.fp.syntax.*
 import sttp.tapir.Schema.SName
 import sttp.tapir.json.pickler.PicklerConfiguration
-
-/** Everything one derivation needs to know beyond the type it derives for, passed explicitly through both halves.
-  *
-  * @param config
-  *   the folded `PicklerConfiguration`
-  * @param leafNameOverrides
-  *   discriminator values that replace the configuration-derived ones for specific leaves (by `plainPrint`) — set by `oneOfUsingField`
-  * @param implicitLookupExclusions
-  *   types (by `plainPrint`) for which no user `Pickler` is looked up: the root (a `given p = Pickler.derived[A]` would find itself) and,
-  *   for `oneOfUsingField`, the mapped leaves (whose codecs must be derived here, with the overridden tags)
-  */
-final private[pickler] case class DerivationEnv(
-    config: PicklerConfiguration,
-    leafNameOverrides: Map[String, String] = Map.empty,
-    implicitLookupExclusions: Set[String] = Set.empty
-)
 
 /** Every name that ends up in the JSON or in the schema — field names, type names, discriminator values, enumeration values — computed
   * **once**, at expansion time, from the folded [[PicklerConfiguration]].
@@ -27,7 +14,23 @@ final private[pickler] case class DerivationEnv(
   * literals anyway), the schema half into the `Schema` constructors. There is therefore no second evaluation of the user's name
   * transformations at runtime, and no way for the two halves to disagree about a name.
   */
-private[pickler] trait NameSupport { this: MacroCommons & AnnotationSupport & PlatformSupport =>
+private[pickler] trait NameSupport { this: MacroCommons & AnnotationSupport & PlatformSupport & TypeShape =>
+
+  /** Everything one derivation needs to know beyond the type it derives for, passed explicitly through both halves.
+    *
+    * @param config
+    *   the folded `PicklerConfiguration`
+    * @param leafNameOverrides
+    *   discriminator values that replace the configuration-derived ones for specific leaves — set by `oneOfUsingField`
+    * @param implicitLookupExclusions
+    *   types for which no user `Pickler` is looked up: the root (a `given p = Pickler.derived[A]` would find itself) and, for
+    *   `oneOfUsingField`, the mapped leaves (whose codecs must be derived here, with the overridden tags)
+    */
+  final case class DerivationEnv(
+      config: PicklerConfiguration,
+      leafNameOverrides: TypeMap[String],
+      implicitLookupExclusions: TypeMap[Unit]
+  )
 
   /** The JSON name of a field: its `@encodedName` if present, otherwise `config.toEncodedName(scalaName)`. */
   protected def encodedFieldName[A: Type](
@@ -66,19 +69,22 @@ private[pickler] trait NameSupport { this: MacroCommons & AnnotationSupport & Pl
     * `config.toDiscriminatorValue(sNameOf[A])`.
     */
   protected def discriminatorValue[A: Type](env: DerivationEnv): Either[PicklerDerivationError, String] =
-    env.leafNameOverrides.get(typeKey[A]) match {
+    env.leafNameOverrides.get[A] match {
       case Some(overridden) => Right(overridden)
       case None             =>
         val name = sNameOf[A]
         evaluating("toDiscriminatorValue", name.fullName)(env.config.toDiscriminatorValue(name))
     }
 
-  /** `discriminatorValue` for every leaf, or the first failure. */
-  protected def discriminatorValues[A](leaves: List[(String, ??<:[A])], env: DerivationEnv): Either[PicklerDerivationError, List[String]] =
-    leaves.foldRight[Either[PicklerDerivationError, List[String]]](Right(Nil)) { case ((_, leaf), acc) =>
+  /** `discriminatorValue` for every leaf, or all the failures. */
+  protected def discriminatorValues[A](leaves: List[(String, ??<:[A])], env: DerivationEnv): MIO[List[String]] =
+    leaves.parTraverse { case (_, leaf) =>
       import leaf.Underlying as Leaf
-      for { tail <- acc; value <- discriminatorValue[Leaf](env) } yield value :: tail
+      discriminatorValue[Leaf](env).fold(fail, MIO.pure)
     }
+
+  /** Fails with `error`, also logging it, so that it shows up in the derivation log under the type it concerns. */
+  protected def fail[T](error: PicklerDerivationError): MIO[T] = Log.error(error.getMessage) >> MIO.fail(error)
 
   /** `values` (one per leaf, in order), provided no two leaves share one. */
   protected def distinctLeafValues[A: Type](

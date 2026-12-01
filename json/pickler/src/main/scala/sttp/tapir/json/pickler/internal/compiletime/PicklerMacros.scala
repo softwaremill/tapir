@@ -22,7 +22,7 @@ import scala.quoted.*
   */
 final private[pickler] class PicklerMacros(q: Quotes)
     extends MacroCommonsScala3(using q)
-    with DerivationTimeout
+    with DerivationSettings
     with TypeShape
     with AnnotationSupport
     with NameSupport
@@ -63,13 +63,9 @@ final private[pickler] class PicklerMacros(q: Quotes)
 
     runDerivation[A, Pickler[A]]("Pickler.derived", "Pickler") { (cache, runSafe) =>
       val (schemaExpr, codecExpr) = runSafe {
-        for {
-          env <- environment(configExpr, root = typeKey[A])
-          schema <- deriveSchemaRecursively[A](cache, env)
-          codec <- deriveCodec[A](env)
-        } yield (schema, codec)
+        environment[A](configExpr).flatMap(env => deriveSchemaRecursively[A](cache, env).parTuple(deriveCodec[A](env)))
       }
-      Expr.quote(PicklerFactories.instance[A](Expr.splice(schemaExpr), Expr.splice(codecExpr)))
+      Expr.quote(PicklerFactories.derived[A](Expr.splice(schemaExpr), Expr.splice(codecExpr)))
     }
   }
 
@@ -79,7 +75,7 @@ final private[pickler] class PicklerMacros(q: Quotes)
     runDerivation[A, Schema[A]]("Pickler.schemaFor", "Schema") { (cache, runSafe) =>
       runSafe {
         for {
-          env <- environment(configExpr, root = typeKey[A])
+          env <- environment[A](configExpr)
           schema <- deriveSchemaRecursively[A](cache, env)
         } yield schema
       }
@@ -103,9 +99,8 @@ final private[pickler] class PicklerMacros(q: Quotes)
       val (valuesExpr, schemaExpr, codecExpr) = runSafe {
         for {
           children <- enumerationCases[A](macroName)
-          env <- environment(configExpr, root = typeKey[A])
-          schema <- deriveSchemaRecursively[A](cache, env)
-          codec <- deriveCodec[A](env)
+          env <- environment[A](configExpr)
+          (schema, codec) <- deriveSchemaRecursively[A](cache, env).parTuple(deriveCodec[A](env))
         } yield (singletonValuesExpr[A](children), schema, codec)
       }
       Expr.quote(PicklerFactories.enumerationBuilder[A](Expr.splice(valuesExpr), Expr.splice(schemaExpr), Expr.splice(codecExpr)))
@@ -162,44 +157,46 @@ final private[pickler] class PicklerMacros(q: Quotes)
             case _                       => fail(PicklerDerivationError.notASealedHierarchy(Type[A].plainPrint, macroName))
           }
           entries <- parseOneOfMapping[A, V](mapping)
-          overrides <- entries.foldLeft(MIO.pure(Map.empty[String, String])) { case (acc, (key, child)) =>
+          overrides <- entries.foldLeft(MIO.pure(TypeMap.empty[String])) { case (acc, (key, child)) =>
             acc.flatMap { m =>
               // `asString(key)` is beta-reduced and the *body* evaluated, rather than evaluating the lambda and
               // calling it: Hearth materialises an evaluated lambda as a reflective proxy that cannot be applied.
               val applied = betaReduce[V, String](asString, key)
               import child.Underlying as Child
-              val leaf = typeKey[Child]
               applied.semiEval.left
                 .flatMap(reasons => constantInterpolation(applied).toRight(reasons))
                 .fold(
                   reasons =>
                     fail(PicklerDerivationError.oneOfMappingNotStatic(s"${applied.plainPrint}: ${reasons.toVector.mkString("; ")}")),
                   value =>
-                    if (m.contains(leaf))
-                      fail(PicklerDerivationError.ambiguousOneOfMapping(Type[A].plainPrint, s"$leaf is mapped more than once"))
-                    else if (m.values.exists(_ == value))
+                    if (m.contains[Child])
+                      fail(
+                        PicklerDerivationError
+                          .ambiguousOneOfMapping(Type[A].plainPrint, s"${Type[Child].plainPrint} is mapped more than once")
+                      )
+                    else if (m.values.contains(value))
                       fail(PicklerDerivationError.ambiguousOneOfMapping(Type[A].plainPrint, s"several cases map to '$value'"))
-                    else MIO.pure(m + (leaf -> value))
+                    else MIO.pure(m.updated[Child](value))
                 )
             }
           }
           _ <- {
-            val unmapped = leaves.map { case (_, leaf) => import leaf.Underlying as Leaf; typeKey[Leaf] }.filterNot(overrides.contains)
+            val unmapped = leaves.collect {
+              case (_, leaf) if { import leaf.Underlying as Leaf; !overrides.contains[Leaf] } =>
+                leaf.Underlying.plainPrint
+            }
             if (unmapped.isEmpty) MIO.pure(()) else fail(PicklerDerivationError.incompleteOneOfMapping(Type[A].plainPrint, unmapped))
           }
-          _ <- Log.info(s"Discriminator values from oneOfUsingField: ${overrides.mkString("{", ", ", "}")}")
+          _ <- Log.info(s"Discriminator values from oneOfUsingField: $overrides")
           // The leaves' schemas and codecs must be derived here, with the overridden tags; a `given Pickler[Leaf]` in
           // scope would otherwise be picked up and write the configuration-derived tag instead.
-          env <- environment(configExpr, root = typeKey[A], leafNameOverrides = overrides, alsoExclude = overrides.keySet)
-          schema <- deriveSchemaRecursively[A](cache, env)
-          codec <- deriveCodec[A](env)
-        } yield (schema, codec)
+          env <- environment[A](configExpr, leafNameOverrides = overrides, alsoExclude = overrides.map(_ => ()))
+          result <- deriveSchemaRecursively[A](cache, env).parTuple(deriveCodec[A](env))
+        } yield result
       }
       Expr.quote(PicklerFactories.instance[A](Expr.splice(schemaExpr), Expr.splice(codecExpr)))
     }
   }
-
-  private def fail[T](error: PicklerDerivationError): MIO[T] = Log.error(error.getMessage) >> MIO.fail(error)
 
   /** `(key, leaf type)` for every `key -> pickler` / `(key, pickler)` element of the mapping.
     *
@@ -259,7 +256,7 @@ final private[pickler] class PicklerMacros(q: Quotes)
           s"Provide an explicit type parameter, e.g.: $macroName[MyType]"
       )
 
-    val rendering = if (shouldWeLogDerivation) RenderFrom(Log.Level.Info) else DontRender
+    val infoRendering = if (shouldWeLogDerivation) RenderFrom(Log.Level.Info) else DontRender
 
     Log
       .namedScope(s"Deriving $what for ${Type[A].prettyPrint} at: ${Environment.currentPosition.prettyPrint}") {
@@ -267,16 +264,16 @@ final private[pickler] class PicklerMacros(q: Quotes)
           val cache = ValDefsCache.mlocal
           // Registers the providers behind `IsCollection`, `IsMap`, `IsOption` etc.; without them those extractors never match.
           val _ = runSafe(Environment.loadStandardExtensions().toMIO(allowFailures = false))
-          // The schema is derived before the codec, sequentially: the two share Hearth-internal MLocal state, and
-          // parallelising them has previously produced silently wrong codegen for parameterised Scala 3 enums in a
-          // comparable derivation.
+          unknownSettings.foreach { key =>
+            runSafe(Log.warn(s"Unknown setting -Xmacro-settings:$derivationSettingsNamespace.$key, ignored"))
+          }
           val result = body(cache, runSafe)
           val vals = runSafe(cache.get)
           vals.toValDefs.use(_ => result)
         }
       }
       .flatTap(result => Log.info(s"Derived final $what: ${result.prettyPrint}"))
-      .runToExprOrFail(macroName, infoRendering = rendering, errorRendering = rendering, timeout = derivationTimeout)(
+      .runToExprOrFail(macroName, infoRendering = infoRendering, timeout = derivationTimeout)(
         renderDerivationErrorMessage
       )
   }
@@ -284,13 +281,12 @@ final private[pickler] class PicklerMacros(q: Quotes)
   /** The [[DerivationEnv]] for one expansion: the folded configuration, plus the root (and anything else the caller names) excluded from
     * user-pickler lookup.
     */
-  private def environment(
+  private def environment[Root: Type](
       configExpr: Expr[PicklerConfiguration],
-      root: String,
-      leafNameOverrides: Map[String, String] = Map.empty,
-      alsoExclude: Set[String] = Set.empty
+      leafNameOverrides: TypeMap[String] = TypeMap.empty,
+      alsoExclude: TypeMap[Unit] = TypeMap.empty
   ): MIO[DerivationEnv] =
-    foldConfiguration(configExpr).map(config => DerivationEnv(config, leafNameOverrides, alsoExclude + root))
+    foldConfiguration(configExpr).map(config => DerivationEnv(config, leafNameOverrides, alsoExclude.updated[Root](())))
 
   // ---------------------------------------------------------------------------------------------------------------
   // Configuration
@@ -308,7 +304,7 @@ final private[pickler] class PicklerMacros(q: Quotes)
     implicit val ConfigT: Type[PicklerConfiguration] = PTypes.Config
 
     def attempt(expr: Expr[PicklerConfiguration], depth: Int): Either[String, PicklerConfiguration] =
-      dropNamedArgs(expr).semiEval match {
+      expr.semiEval match {
         case Right(value)  => Right(value)
         case Left(reasons) =>
           dereferenceStable(expr) match {
@@ -331,10 +327,13 @@ final private[pickler] class PicklerMacros(q: Quotes)
     *
     * The `inProgress` set is created here, once per expansion, so that the recursion guard has the same lifetime as the `ValDefsCache` it
     * cooperates with.
+    *
+    * The entry points derive the schema and the codec with `parTuple`, so that the errors of both halves are reported. That is safe: the
+    * codec half uses none of the schema half's `MLocal`s, and the `ValDefsCache` local is shared, not forked, between parallel branches.
     */
   private def deriveSchemaRecursively[A: Type](cache: MLocal[ValDefsCache], env: DerivationEnv): MIO[Expr[Schema[A]]] = {
-    val inProgress: MLocal[Set[String]] = MLocal(Set.empty[String])(identity)((a, b) => a ++ b)
-    deriveSchemaFor[A](using SchemaCtx(Type[A], env, cache, inProgress))
+    val inProgress: MLocal[TypeMap[Unit]] = MLocal(TypeMap.empty[Unit])(identity)(_ ++ _)
+    deriveSchemaFor[A](using SchemaCtx(Type[A], env, cache, inProgress, List(Type[A].shortName)))
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -347,18 +346,12 @@ final private[pickler] class PicklerMacros(q: Quotes)
     */
   lazy val shouldWeLogDerivation: Boolean = {
     implicit val LogDerivationT: Type[Pickler.LogDerivation] = PTypes.LogDerivation
-    def importedIntoScope = Expr.summonImplicit[Pickler.LogDerivation].isDefined
-    def setGlobally = (for {
-      data <- Environment.typedSettings.toOption
-      namespace <- data.get(derivationSettingsNamespace)
-      shouldLog <- namespace.get("logDerivation").flatMap(_.asBoolean)
-    } yield shouldLog).getOrElse(false)
-
-    importedIntoScope || setGlobally
+    logDerivationSetting || Expr.summonImplicit[Pickler.LogDerivation].isDefined
   }
 
   private def renderDerivationErrorMessage(errorLogs: String, errors: NonEmptyVector[Throwable]): String = {
-    val errorsRendered = errors
+    // A failing name function (`toEncodedName`, `toDiscriminatorValue`) is evaluated, and reported, by both halves.
+    val errorsRendered = errors.toVector
       .map { e =>
         val msg = Option(e.getMessage).getOrElse(e.getClass.getName)
         msg.split("\n").toList match {
@@ -366,6 +359,7 @@ final private[pickler] class PicklerMacros(q: Quotes)
           case _            => "  - " + msg
         }
       }
+      .distinct
       .mkString("\n")
     val hint =
       "Enable debug logging with: import sttp.tapir.json.pickler.debug.logDerivationForPickler " +
@@ -385,36 +379,14 @@ final private[pickler] class PicklerMacros(q: Quotes)
 
 private[pickler] object PicklerMacros {
 
-  /** Number of pickler derivations currently on the stack of this compiler thread.
-    *
-    * A derivation summons `Pickler[X]` for every nested `X` (see [[ImplicitPicklerSupport]]). If `generic.auto` is in scope, one candidate
-    * is `Pickler.derived[X]` itself, i.e. this macro, expanded *while* the outer one is running. `derivePicklerImpl` refuses to run in that
-    * situation, which turns the candidate into a failed one and lets the search fall through to "no user-supplied pickler". A `ThreadLocal`
-    * rather than a plain `var` only because nothing guarantees the compiler will never expand macros on several threads.
-    */
-  private val depth: ThreadLocal[Int] = ThreadLocal.withInitial(() => 0)
-
-  private def nested[R](body: => R): R = {
-    depth.set(depth.get + 1)
-    try body
-    finally depth.set(depth.get - 1)
-  }
-
   def derivePicklerImpl[A: Type](config: Expr[PicklerConfiguration])(using q: Quotes): Expr[Pickler[A]] =
-    if (depth.get > 0)
-      // Reached only as an implicit candidate during another derivation's `summon[Pickler[X]]`. Aborting here is
-      // what makes that summon fail cleanly instead of deriving `X` a second time (or forever, for cyclic types).
-      q.reflect.report.errorAndAbort(
-        s"Pickler.derived[${q.reflect.TypeRepr.of[A].show}] invoked from within another Pickler derivation; " +
-          "nested types are derived structurally unless a user-defined Pickler is in scope."
-      )
-    else nested(new PicklerMacros(q).derivePickler[A](config))
+    new PicklerMacros(q).derivePickler[A](config)
 
   def deriveSchemaOnlyImpl[A: Type](config: Expr[PicklerConfiguration])(using q: Quotes): Expr[Schema[A]] =
-    nested(new PicklerMacros(q).deriveSchemaOnly[A](config))
+    new PicklerMacros(q).deriveSchemaOnly[A](config)
 
   def derivedEnumerationImpl[A: Type](config: Expr[PicklerConfiguration])(using q: Quotes): Expr[CreateDerivedEnumerationPickler[A]] =
-    nested(new PicklerMacros(q).deriveEnumerationBuilder[A](config))
+    new PicklerMacros(q).deriveEnumerationBuilder[A](config)
 
   def oneOfUsingFieldImpl[A: Type, V: Type](
       extractor: Expr[A => V],
@@ -422,7 +394,7 @@ private[pickler] object PicklerMacros {
       mapping: Expr[Seq[(V, Pickler[? <: A])]],
       config: Expr[PicklerConfiguration]
   )(using q: Quotes): Expr[Pickler[A]] =
-    nested(new PicklerMacros(q).deriveOneOfUsingField[A, V](extractor, asString, mapping, config))
+    new PicklerMacros(q).deriveOneOfUsingField[A, V](extractor, asString, mapping, config)
 }
 
 /** [[PlatformSupport]] for Scala 3.
@@ -475,18 +447,30 @@ private[compiletime] trait PlatformSupportScala3 extends PlatformSupport { this:
       }
     ).asExprOf[String => String]
 
-  /** Mirrors `JsonCodecMaker.discriminatorValue` in `jsoniter-scala-macros`: enum values are named by their term symbol, everything else by
-    * its type symbol, and a module's trailing `$` is dropped. Coupled to `Versions.jsoniter`: if jsoniter changes its naming, the leaf
-    * mapper (`stringFunction`) stops matching and `JsonCodecMaker` fails compilation with "Discriminator is not defined".
+  /** Mirrors `JsonCodecMaker.discriminatorValue` / `fullClassName` in `jsoniter-scala-macros`: enum values are named by their term symbol,
+    * everything else by its type symbol, as `pkg.Outer.Inner` (no `$` of enclosing or own objects, no non-class owners). Coupled to
+    * `Versions.jsoniter`: if jsoniter changes its naming, the leaf mapper (`stringFunction`) stops matching and `JsonCodecMaker` fails
+    * compilation with "Discriminator is not defined".
     */
   protected def jsoniterLeafName[A: Type]: String = {
+    def fullClassName(symbol: Symbol): String = {
+      var owner = symbol.owner
+      while (!owner.isClassDef && !owner.isPackageDef) owner = owner.owner
+      val name = if (symbol.isClassDef && symbol.flags.is(Flags.Module)) symbol.name.stripSuffix("$") else symbol.name
+      if (!owner.isPackageDef) s"${fullClassName(owner)}.$name"
+      else if (owner.fullName == "<root>" || owner.fullName == "<empty>") name
+      else s"${owner.fullName}.$name"
+    }
     val tpe = TypeRepr.of[A]
-    val symbol = if (tpe.termSymbol.flags.is(Flags.Enum)) tpe.termSymbol else tpe.typeSymbol
-    val name = symbol.fullName
-    if (symbol.flags.is(Flags.Module)) name.substring(0, name.length - 1) else name
+    fullClassName(if (tpe.termSymbol.flags.is(Flags.Enum)) tpe.termSymbol else tpe.typeSymbol)
   }
 
-  protected def tapirFullName[A: Type]: String = SNameMacros.typeFullNameFromTpe(TypeRepr.of[A])
+  protected def tapirFullName[A: Type]: String = {
+    val tpe = TypeRepr.of[A]
+    // A parameterless enum case is the singleton type `E.Case.type`, whose type symbol is the enum itself.
+    if (tpe.termSymbol.flags.is(Flags.Enum)) s"${SNameMacros.typeFullNameFromTpe(tpe.widen)}.${tpe.termSymbol.name}"
+    else SNameMacros.typeFullNameFromTpe(tpe)
+  }
 
   protected def flattenedTypeArguments[A: Type]: List[String] = SNameMacros.extractTypeArguments(TypeRepr.of[A].dealias)
 
@@ -531,16 +515,6 @@ private[compiletime] trait PlatformSupportScala3 extends PlatformSupport { this:
     }
   }
 
-  protected def dropNamedArgs[A: Type](expr: Expr[A]): Expr[A] = {
-    val transform = new TreeMap {
-      override def transformTerm(tree: Term)(owner: Symbol): Term = tree match {
-        case NamedArg(_, arg) => transformTerm(arg)(owner)
-        case other            => super.transformTerm(other)(owner)
-      }
-    }
-    transform.transformTerm(expr.asTerm)(Symbol.spliceOwner).asExprOf[A]
-  }
-
   protected def dereferenceStable[A: Type](expr: Expr[A]): Option[Expr[A]] = {
     def loop(term: Term): Option[Term] = term match {
       case Inlined(_, Nil, inner)          => loop(inner)
@@ -553,5 +527,30 @@ private[compiletime] trait PlatformSupportScala3 extends PlatformSupport { this:
       case _ => None
     }
     loop(expr.asTerm).map(_.asExprOf[A])
+  }
+
+  protected def isDerivedPickler(expr: UntypedExpr): Boolean = {
+    val derivedCalls = List(
+      Symbol.requiredModule("sttp.tapir.json.pickler.Pickler"),
+      Symbol.requiredModule("sttp.tapir.json.pickler.internal.runtime.PicklerFactories")
+    ).flatMap(_.moduleClass.methodMember("derived"))
+    def callee(term: Term): Option[Symbol] = term match {
+      case Inlined(_, _, inner) => callee(inner)
+      case Typed(inner, _)      => callee(inner)
+      case Block(_, inner)      => callee(inner)
+      case Apply(fun, _)        => callee(fun)
+      case TypeApply(fun, _)    => callee(fun)
+      case ref: Ref             => Some(ref.symbol)
+      case _                    => None
+    }
+    def rhs(symbol: Symbol): Option[Term] = symbol.tree match {
+      case ValDef(_, _, rhs)    => rhs
+      case DefDef(_, _, _, rhs) => rhs
+      case _                    => None
+    }
+    callee(expr).exists { symbol =>
+      // `derived$Pickler` is the given the compiler synthesises for `derives Pickler`.
+      derivedCalls.contains(symbol) || symbol.name == "derived$Pickler" || rhs(symbol).flatMap(callee).exists(derivedCalls.contains)
+    }
   }
 }

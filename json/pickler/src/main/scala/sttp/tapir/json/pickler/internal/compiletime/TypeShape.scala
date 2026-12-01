@@ -1,5 +1,6 @@
 package sttp.tapir.json.pickler.internal.compiletime
 
+import com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec
 import hearth.MacroCommons
 import hearth.std.*
 
@@ -21,13 +22,35 @@ private[pickler] trait TypeShape { this: MacroCommons & StdExtensions =>
 
   /** Centralised `Type.of` instances — see the note on `PicklerMacros.PTypes` for why these are not `implicit val`s at their use sites.
     */
-  private object ShapeTypes {
+  protected object ShapeTypes {
     lazy val StringT: Type[String] = Type.of[String]
     lazy val CharT: Type[Char] = Type.of[Char]
     lazy val AnyValT: Type[AnyVal] = Type.of[AnyVal]
     lazy val JBigDecimalT: Type[java.math.BigDecimal] = Type.of[java.math.BigDecimal]
     lazy val JBigIntegerT: Type[java.math.BigInteger] = Type.of[java.math.BigInteger]
+    lazy val OffsetDateTimeT: Type[java.time.OffsetDateTime] = Type.of[java.time.OffsetDateTime]
+    lazy val ZonedDateTimeT: Type[java.time.ZonedDateTime] = Type.of[java.time.ZonedDateTime]
     lazy val EitherCtor: Type.Ctor2[Either] = Type.Ctor2.of[Either]
+    def CodecOf[A: Type]: Type[JsonValueCodec[A]] = Type.of[JsonValueCodec[A]]
+    lazy val OptionAnyT: Type[Option[Any]] = Type.of[Option[Any]]
+    lazy val IterableAnyT: Type[Iterable[Any]] = Type.of[Iterable[Any]]
+    lazy val IteratorAnyT: Type[Iterator[Any]] = Type.of[Iterator[Any]]
+  }
+
+  /** Values keyed by type, compared with `=:=`. A printed type is not a key: distinct types can print the same, e.g. two local classes
+    * named `Same` in nested scopes.
+    */
+  final class TypeMap[V] private (private val entries: List[(??, V)]) {
+    def get[A: Type]: Option[V] = entries.collectFirst { case (t, v) if t.Underlying =:= Type[A] => v }
+    def contains[A: Type]: Boolean = get[A].isDefined
+    def updated[A: Type](value: V): TypeMap[V] = new TypeMap((Type[A].as_??, value) :: entries)
+    def ++(other: TypeMap[V]): TypeMap[V] = new TypeMap(other.entries ++ entries)
+    def map[W](f: V => W): TypeMap[W] = new TypeMap(entries.map { case (t, v) => (t, f(v)) })
+    def values: List[V] = entries.map(_._2)
+    override def toString: String = entries.reverse.map { case (t, v) => s"${t.Underlying.plainPrint} -> $v" }.mkString("{", ", ", "}")
+  }
+  object TypeMap {
+    def empty[V]: TypeMap[V] = new TypeMap(Nil)
   }
 
   sealed trait Shape[A]
@@ -44,6 +67,9 @@ private[pickler] trait TypeShape { this: MacroCommons & StdExtensions =>
     /** `java.math.BigDecimal` / `java.math.BigInteger`: tapir has a `Schema`, `JsonCodecMaker` has no codec (see `LeafCodecs`). */
     final case class JavaBigDecimal[A]() extends Shape[A]
     final case class JavaBigInteger[A]() extends Shape[A]
+
+    /** `OffsetDateTime` / `ZonedDateTime`: tapir has a `Schema`, `JsonCodecMaker`'s codec does not match it (see `LeafCodecs`). */
+    final case class RfcDateTime[A]() extends Shape[A]
 
     /** An `AnyVal` wrapper: documented and written as its inner type. Restricted to `AnyVal` because Hearth's `IsValueType` also matches
       * opaque types and Java boxes, which jsoniter does not unwrap.
@@ -68,6 +94,11 @@ private[pickler] trait TypeShape { this: MacroCommons & StdExtensions =>
 
     /** Not supported: jsoniter writes a tuple as an array, tapir would document an object. */
     final case class Tuple[A]() extends Shape[A]
+
+    /** Not supported: an option, collection or map type that Hearth's providers take apart, but jsoniter has no codec for (e.g.
+      * `java.util.Optional`, `java.util.List`), and the user supplies no `JsonValueCodec` for.
+      */
+    final case class NoJsoniterCodec[A]() extends Shape[A]
 
     /** A `case object` or parameterless enum case, on its own (not as a member of an enumeration). */
     final case class Singleton[A]() extends Shape[A]
@@ -94,34 +125,44 @@ private[pickler] trait TypeShape { this: MacroCommons & StdExtensions =>
     implicit val JBigDecimalT: Type[java.math.BigDecimal] = ShapeTypes.JBigDecimalT
     implicit val JBigIntegerT: Type[java.math.BigInteger] = ShapeTypes.JBigIntegerT
     val EitherCtor = ShapeTypes.EitherCtor
+    // jsoniter derives codecs for these containers only; Hearth's providers also match Java's, which jsoniter's `make`
+    // supports through a user-supplied codec.
+    def isScalaContainer =
+      Type[A] <:< ShapeTypes.IterableAnyT || Type[A] <:< ShapeTypes.IteratorAnyT || Type[A].isArray || Type[A].isIArray
+    def hasJsoniterCodec(isScala: Boolean) = isScala || {
+      implicit val CodecA: Type[JsonValueCodec[A]] = ShapeTypes.CodecOf[A]
+      Expr.summonImplicit[JsonValueCodec[A]].toOption.isDefined
+    }
 
     if (Type[A] <:< Type[String]) Shape.BuiltInScalar()
     else if (Type[A] =:= Type[Char]) Shape.CharScalar()
     else if (Type[A] =:= Type[java.math.BigDecimal]) Shape.JavaBigDecimal()
     else if (Type[A] =:= Type[java.math.BigInteger]) Shape.JavaBigInteger()
+    else if (Type[A] =:= ShapeTypes.OffsetDateTimeT || Type[A] =:= ShapeTypes.ZonedDateTimeT) Shape.RfcDateTime()
     else
       Type[A] match {
         case IsValueType(isValueType) if Type[A] <:< Type[AnyVal] =>
           import isValueType.Underlying as Inner
           Shape.ValueClass(Type[Inner].as_??)
-        case IsOption(isOption) =>
+        case IsOption(isOption) if hasJsoniterCodec(Type[A] <:< ShapeTypes.OptionAnyT) =>
           import isOption.Underlying as Element
           Type[Element] match {
-            case IsOption(isInner) =>
+            case IsOption(isInner) if Type[Element] <:< ShapeTypes.OptionAnyT =>
               import isInner.Underlying as Innermost
               Shape.NestedOption(Type[Element].as_??, Type[Innermost].as_??)
             case _ => Shape.OptionOf(Type[Element].as_??)
           }
-        case EitherCtor(left, right) => Shape.EitherOf(left, right)
-        case IsMap(isMap)            =>
+        case EitherCtor(left, right)                            => Shape.EitherOf(left, right)
+        case IsMap(isMap) if hasJsoniterCodec(isScalaContainer) =>
           import isMap.Underlying as Pair
           mapShape[A, Pair](isMap.value)
-        case IsCollection(isCollection) =>
+        case IsCollection(isCollection) if hasJsoniterCodec(isScalaContainer) =>
           import isCollection.Underlying as Element
           Shape.Collection(Type[Element].as_??)
-        case _ if Type[A].isTuple => Shape.Tuple()
-        case _ if isSingleton[A]  => Shape.Singleton()
-        case _                    =>
+        case IsOption(_) | IsCollection(_) => Shape.NoJsoniterCodec()
+        case _ if Type[A].isTuple          => Shape.Tuple()
+        case _ if isSingleton[A]           => Shape.Singleton()
+        case _                             =>
           CaseClass.parse[A].toEither match {
             case Right(cc) => Shape.Product(cc, cc.primaryConstructor.totalParameters.flatten.toList)
             case Left(_)   =>

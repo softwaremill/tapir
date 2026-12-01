@@ -3,6 +3,7 @@ package sttp.tapir.json.pickler.internal.compiletime
 import hearth.MacroCommons
 import hearth.fp.data.NonEmptyList
 import hearth.fp.effect.*
+import hearth.fp.instances.*
 import hearth.fp.syntax.*
 import hearth.std.*
 import sttp.tapir.Schema
@@ -48,23 +49,27 @@ private[pickler] trait SchemaDerivation {
   /** Everything a schema rule needs, threaded through the recursion.
     *
     * `inProgress` is the recursion guard: a type is added before its children are derived and restored (not merely removed) afterwards, so
-    * that sibling branches do not see each other's entries.
+    * that sibling branches do not see each other's entries. `path` leads from the derived type to `tpe`, for error messages.
     */
   final case class SchemaCtx[A](
       tpe: Type[A],
       env: DerivationEnv,
       cache: MLocal[ValDefsCache],
-      inProgress: MLocal[Set[String]]
+      inProgress: MLocal[TypeMap[Unit]],
+      path: List[String]
   ) {
     def cacheKey: String = SchemaDerivation.this.cacheKey(tpe)
 
-    def nest[B: Type]: SchemaCtx[B] = SchemaCtx(Type[B], env, cache, inProgress)
+    def nest[B: Type]: SchemaCtx[B] = SchemaCtx(Type[B], env, cache, inProgress, path)
+
+    def nestAt[B: Type](segment: String): SchemaCtx[B] = SchemaCtx(Type[B], env, cache, inProgress, path :+ segment)
   }
 
   def sctx[A](implicit A: SchemaCtx[A]): SchemaCtx[A] = A
 
   implicit def currentSchemaType[A: SchemaCtx]: Type[A] = sctx.tpe
 
+  // Only a hash bucket: the cache also compares the cached value's type with `=:=`.
   private def cacheKey[A](tpe: Type[A]): String = s"pickler-schema-for-${typeKey(using tpe)}"
 
   private def cacheName[A: Type]: String = s"schema_${Type[A].shortName}"
@@ -92,7 +97,7 @@ private[pickler] trait SchemaDerivation {
   private def guardingRecursion[A: SchemaCtx, Out](body: => MIO[Out]): MIO[Out] =
     sctx.inProgress.get.flatMap { previous =>
       for {
-        _ <- sctx.inProgress.set(previous + sctx.cacheKey)
+        _ <- sctx.inProgress.set(previous.updated[A](()))
         result <- body
         _ <- sctx.inProgress.set(previous)
       } yield result
@@ -106,7 +111,7 @@ private[pickler] trait SchemaDerivation {
     * finally structural derivation.
     *
     * A user-supplied `Pickler[A]` beats everything structural: it is the override mechanism, and the codec chain honours the same instance,
-    * so schema and JSON stay in step. Safe to summon early only because of the re-entrancy guard described in `ImplicitPicklerSupport`.
+    * so schema and JSON stay in step. Safe to summon early only because `generic.auto` is ignored there (see `ImplicitPicklerSupport`).
     */
   def deriveSchemaFor[A: SchemaCtx]: MIO[Expr[Schema[A]]] =
     Log.namedScope(s"deriveSchema[${Type[A].prettyPrint}]") {
@@ -115,7 +120,7 @@ private[pickler] trait SchemaDerivation {
         case Some(cached) => MIO.pure(cached)
         case None         =>
           sctx.inProgress.get.flatMap { inProgress =>
-            if (inProgress.contains(sctx.cacheKey)) {
+            if (inProgress.contains[A]) {
               implicit val SNameT: Type[SName] = STypes.SNameT
               val sName = sNameExpr[A]
               MIO.pure(Expr.quote(SchemaUtils.refSchema[A](Expr.splice(sName))))
@@ -128,8 +133,6 @@ private[pickler] trait SchemaDerivation {
       }
     }
 
-  private def failSchema[T](error: PicklerDerivationError): MIO[T] = Log.error(error.getMessage) >> MIO.fail(error)
-
   /** Dispatch on the [[Shape]] shared with `CodecDerivation`, so that both halves take a type apart identically.
     *
     * Only the shapes that are not structural (`BuiltInScalar`, the Java numbers, `Opaque`) reach the implicit search for a `Schema[A]`.
@@ -137,8 +140,8 @@ private[pickler] trait SchemaDerivation {
     * `Schema.schemaForInt` and friends live on the `Schema` companion and need no import. Keeping the implicit search away from the
     * structural shapes is load-bearing: with `sttp.tapir.generic.auto.*` in scope, `Schema.derivedSchema` would resolve every case class
     * through magnolia instead of through our rules (which name types and fold annotations differently), and summoning tapir's own
-    * `Schema[Option[A]]` would make the *compiler* search for `Schema[A]`, out of our control. (Hearth's `summonExprIgnoring`, the direct
-    * fix, needs Scala 3.7+.)
+    * `Schema[Option[A]]` would make the *compiler* search for `Schema[A]`, out of our control. `summonExprIgnoring` would not help with the
+    * latter: on Scala 3, an ignored implicit is still a candidate for the implicit parameters of the one found.
     *
     * The cost is that a user-supplied `given Schema[MyCaseClass]` does not override structural derivation: overriding is done by supplying
     * a `Pickler`, not a `Schema`, so that the codec follows suit.
@@ -146,7 +149,8 @@ private[pickler] trait SchemaDerivation {
   private def deriveStructuralSchema[A: SchemaCtx]: MIO[Expr[Schema[A]]] = {
     val shape = classify[A]
     Log.info(s"${Type[A].prettyPrint} classified as ${shape.getClass.getSimpleName}") >> (shape match {
-      case Shape.BuiltInScalar() | Shape.JavaBigDecimal() | Shape.JavaBigInteger() | Shape.Opaque() => useImplicitSchema[A]
+      case Shape.BuiltInScalar() | Shape.JavaBigDecimal() | Shape.JavaBigInteger() | Shape.RfcDateTime() | Shape.Opaque() =>
+        useImplicitSchema[A]
       // tapir core declares no `Schema[Char]`, but jsoniter writes a `Char` as a one-character string. Supplying the
       // matching `SString` here is what keeps the schema and the codec in agreement.
       case Shape.CharScalar()           => MIO.pure(Expr.quote(SchemaUtils.stringLikeSchema[A]))
@@ -155,9 +159,10 @@ private[pickler] trait SchemaDerivation {
       case Shape.NestedOption(inner, _) => deriveOptionSchema[A](inner)
       case Shape.EitherOf(left, right)  => deriveEitherSchema[A](left, right)
       case Shape.StringMap(value)       => deriveMapSchema[A](value)
-      case Shape.NonStringMap(key, _)   => failSchema(PicklerDerivationError.nonStringMapKey(key.Underlying.plainPrint))
+      case Shape.NonStringMap(key, _)   => fail(PicklerDerivationError.nonStringMapKey(key.Underlying.plainPrint, sctx.path))
       case Shape.Collection(element)    => deriveCollectionSchema[A](element)
-      case Shape.Tuple()                => failSchema(PicklerDerivationError.tupleNotSupported(Type[A].plainPrint))
+      case Shape.Tuple()                => fail(PicklerDerivationError.tupleNotSupported(Type[A].plainPrint, sctx.path))
+      case Shape.NoJsoniterCodec()      => fail(PicklerDerivationError.noJsoniterCodec(Type[A].plainPrint, sctx.path))
       case Shape.Singleton()            => guardingRecursion[A, Expr[Schema[A]]](deriveSingletonSchema[A])
       case Shape.Product(_, params)     => guardingRecursion[A, Expr[Schema[A]]](deriveCaseClassSchema[A](params))
       case Shape.Enumeration(_, leaves) => guardingRecursion[A, Expr[Schema[A]]](deriveStringEnumSchema[A](leaves))
@@ -173,9 +178,10 @@ private[pickler] trait SchemaDerivation {
         val ignoredPickler =
           if (hasSealedParent[A]) List("a Pickler for a subtype of a sealed hierarchy is not used; provide one for the parent instead")
           else Nil
-        failSchema(
+        fail(
           PicklerDerivationError.unsupportedType(
             Type[A].plainPrint,
+            sctx.path,
             s"no implicit Schema[${Type[A].plainPrint}] in scope" :: ignoredPickler
           )
         )
@@ -203,10 +209,9 @@ private[pickler] trait SchemaDerivation {
   private def deriveEitherSchema[A: SchemaCtx](left: ??, right: ??): MIO[Expr[Schema[A]]] = {
     import left.Underlying as L
     import right.Underlying as R
-    for {
-      l <- deriveSchemaFor[L](using sctx.nest[L])
-      r <- deriveSchemaFor[R](using sctx.nest[R])
-    } yield Expr.quote(SchemaUtils.eitherSchema[L, R](Expr.splice(l), Expr.splice(r)).asInstanceOf[Schema[A]])
+    deriveSchemaFor[L](using sctx.nest[L]).parMap2(deriveSchemaFor[R](using sctx.nest[R])) { (l, r) =>
+      Expr.quote(SchemaUtils.eitherSchema[L, R](Expr.splice(l), Expr.splice(r)).asInstanceOf[Schema[A]])
+    }
   }
 
   private def deriveCollectionSchema[A: SchemaCtx](element: ??): MIO[Expr[Schema[A]]] = {
@@ -264,30 +269,25 @@ private[pickler] trait SchemaDerivation {
       if (hasSealedParent[A]) discriminatorValue[A](sctx.env).map(v => Some(Expr(v))) else Right(None)
 
     discriminator
-      .fold(failSchema, MIO.pure)
-      .flatMap(discriminator =>
-        params
-          .foldLeft(MIO.pure(List.empty[Expr[SProductField[A]]])) { case (acc, (fieldName, param)) =>
-            acc.flatMap(fields => deriveFieldExpr[A](fieldName, param).map(fields :+ _))
+      .fold(fail, MIO.pure)
+      .parTuple(params.parTraverse { case (fieldName, param) => deriveFieldExpr[A](fieldName, param) })
+      .flatMap { case (discriminator, fields) =>
+        val fieldsList = fields.foldRight(Expr.quote(SchemaUtils.emptyFieldList[A])) { (field, tail) =>
+          Expr.quote(Expr.splice(field) :: Expr.splice(tail))
+        }
+        val product = Expr.quote {
+          SchemaUtils.enrichSchema[A](
+            SchemaUtils.productSchema[A](Expr.splice(name), Expr.splice(fieldsList)),
+            Expr.splice(annotations)
+          )
+        }
+        setCachedAndGet[A](
+          sctx.cache,
+          discriminator.fold(product) { value =>
+            Expr.quote(SchemaUtils.withDiscriminatorField[A](Expr.splice(product), Expr.splice(discriminatorField), Expr.splice(value)))
           }
-          .flatMap { fields =>
-            val fieldsList = fields.foldRight(Expr.quote(SchemaUtils.emptyFieldList[A])) { (field, tail) =>
-              Expr.quote(Expr.splice(field) :: Expr.splice(tail))
-            }
-            val product = Expr.quote {
-              SchemaUtils.enrichSchema[A](
-                SchemaUtils.productSchema[A](Expr.splice(name), Expr.splice(fieldsList)),
-                Expr.splice(annotations)
-              )
-            }
-            setCachedAndGet[A](
-              sctx.cache,
-              discriminator.fold(product) { value =>
-                Expr.quote(SchemaUtils.withDiscriminatorField[A](Expr.splice(product), Expr.splice(discriminatorField), Expr.splice(value)))
-              }
-            )
-          }
-      )
+        )
+      }
   }
 
   private def deriveFieldExpr[A: SchemaCtx](fieldName: String, param: Parameter): MIO[Expr[SProductField[A]]] = {
@@ -302,16 +302,16 @@ private[pickler] trait SchemaDerivation {
     val scalaDefault = scalaDefaultExpr(param).fold(Expr.quote(Option.empty[Any]))(d => Expr.quote(Some(Expr.splice(d))))
 
     encodedFieldName[A](param, fieldName, sctx.env.config) match {
-      case Left(error)                                                                => failSchema(error)
+      case Left(error)                                                                => fail(error)
       case Right(_) if !param.hasDefault && hasDefaultAnnotation[A](param, fieldName) =>
-        failSchema(
+        fail(
           PicklerDerivationError.invalidAnnotation(
             s"@default on field '$fieldName' of ${Type[A].plainPrint} requires a Scala default value"
           )
         )
       case Right(encoded) =>
         val encodedName = Expr(encoded)
-        deriveSchemaFor[Field](using sctx.nest[Field]).map { fieldSchema =>
+        deriveSchemaFor[Field](using sctx.nestAt[Field](fieldName)).map { fieldSchema =>
           Expr.quote {
             SchemaUtils.productField[A](
               Expr.splice(scalaName),
@@ -353,18 +353,14 @@ private[pickler] trait SchemaDerivation {
     val discriminatorField = Expr(sctx.env.config.discriminator)
 
     leaves
-      .foldLeft(MIO.pure(List.empty[Expr[(Schema[Any], String)]])) { case (acc, (_, leaf)) =>
-        acc.flatMap { pairs =>
-          import leaf.Underlying as Leaf
-          discriminatorValue[Leaf](sctx.env) match {
-            case Left(error)  => failSchema(error)
-            case Right(value) =>
-              val valueExpr = Expr(value)
-              deriveSchemaFor[Leaf](using sctx.nest[Leaf]).map { leafSchema =>
-                pairs :+ Expr.quote((Expr.splice(leafSchema).asInstanceOf[Schema[Any]], Expr.splice(valueExpr)))
-              }
+      .parTraverse { case (_, leaf) =>
+        import leaf.Underlying as Leaf
+        discriminatorValue[Leaf](sctx.env)
+          .fold(fail, MIO.pure)
+          .parMap2(deriveSchemaFor[Leaf](using sctx.nestAt[Leaf](Type[Leaf].shortName))) { (value, leafSchema) =>
+            val valueExpr = Expr(value)
+            Expr.quote((Expr.splice(leafSchema).asInstanceOf[Schema[Any]], Expr.splice(valueExpr)))
           }
-        }
       }
       .flatMap { pairs =>
         val subtypesWithValues = pairs.foldRight(Expr.quote(Nil: List[(Schema[Any], String)])) { (pair, tail) =>
@@ -449,7 +445,8 @@ private[pickler] trait SchemaDerivation {
     children.foldRight(Expr.quote(Nil: List[A])) { case ((_, child), tail) =>
       import child.Underlying as Child
       val singleton = SingletonValue.parse[Child].toEither.toOption.get
-      Expr.quote(Expr.splice(singleton.singletonExpr).asInstanceOf[A] :: Expr.splice(tail))
+      val value = singleton.singletonExpr.upcast[A]
+      Expr.quote(Expr.splice(value) :: Expr.splice(tail))
     }
   }
 

@@ -7,16 +7,27 @@ final private[pickler] class PicklerDerivationError(message: String) extends Exc
 
 private[pickler] object PicklerDerivationError {
 
-  def unsupportedType(typeName: String, reasons: List[String]): PicklerDerivationError = PicklerDerivationError(
-    s"Cannot derive Pickler for $typeName: no implicit Schema was found and the type is not an Option, collection, Map, " +
+  /** ` (at Outer.field)` for a type nested in the derived one, given the path from the derived type down to it; empty for the derived type
+    * itself.
+    */
+  private def at(path: List[String]): String = if (path.sizeIs > 1) s" (at ${path.mkString(".")})" else ""
+
+  def unsupportedType(typeName: String, path: List[String], reasons: List[String]): PicklerDerivationError = PicklerDerivationError(
+    s"Cannot derive Pickler for $typeName${at(path)}: no implicit Schema was found and the type is not an Option, collection, Map, " +
       s"singleton, case class or sealed hierarchy.\n${reasons.mkString("\n")}"
+  )
+
+  def noJsoniterCodec(typeName: String, path: List[String]): PicklerDerivationError = PicklerDerivationError(
+    s"Cannot derive Pickler for $typeName${at(path)}: jsoniter-scala has no codec for it. Use a Scala collection or Option instead, " +
+      s"or provide a given Pickler[$typeName]."
   )
 
   def noChildrenInSealedTrait(typeName: String): PicklerDerivationError =
     PicklerDerivationError(s"Cannot derive Pickler for $typeName: it is a sealed hierarchy with no children")
 
-  def nonStringMapKey(keyTypeName: String): PicklerDerivationError = PicklerDerivationError(
-    s"Cannot derive Pickler for a Map with non-String keys ($keyTypeName); use Pickler.picklerForMap with an explicit key encoder."
+  def nonStringMapKey(keyTypeName: String, path: List[String]): PicklerDerivationError = PicklerDerivationError(
+    s"Cannot derive Pickler for a Map with non-String keys ($keyTypeName)${at(path)}; use Pickler.picklerForMap with an explicit key " +
+      "encoder."
   )
 
   /** The codec half needs the configuration as a *value* (its name transformations are invoked at compile time and the results handed to
@@ -25,11 +36,11 @@ private[pickler] object PicklerDerivationError {
   def configurationNotStatic(configExpr: String, reason: String): PicklerDerivationError = PicklerDerivationError(
     s"""The PicklerConfiguration must be known at compile time, but `$configExpr` could not be evaluated: $reason
        |Define it as an `inline given`, built from `PicklerConfiguration.default` and its `with*` methods.
-       |Functions passed to `withToEncodedName` must use only `java.lang.String` methods, e.g. `_.toUpperCase`.""".stripMargin
+       |Functions passed to `withToEncodedName` must be single expressions, without `match` or `if`, e.g. `_.toUpperCase`.""".stripMargin
   )
 
   /** A function from the `PicklerConfiguration` (`toEncodedName`, `toDiscriminatorValue`) was evaluated at compile time but threw. The
-    * usual cause is a body Hearth's evaluator cannot interpret, e.g. one going through an implicit conversion such as `StringOps`.
+    * usual cause is a body referring to code compiled in the same module, which cannot be loaded at compile time.
     */
   def configurationFunctionFailed(function: String, input: String, cause: Throwable): PicklerDerivationError = {
     val root = Iterator.iterate(cause)(_.getCause).takeWhile(_ != null).toList.last
@@ -43,9 +54,8 @@ private[pickler] object PicklerDerivationError {
       .getOrElse(root.getClass.getSimpleName)
     PicklerDerivationError(
       s"""The PicklerConfiguration's `$function` could not be evaluated at compile time for `$input`: $detail
-         |Names are computed during derivation, so the function has to be evaluable there: keep it to `java.lang.String` method calls
-         |(e.g. `_.toUpperCase`, `n => n.toLowerCase.concat("_")`); string `+` and `StringOps` extensions (`.reverse`, `.capitalize`)
-         |are not supported.""".stripMargin
+         |Names are computed during derivation, so the function has to be evaluable there: keep it to calls on the name and on library
+         |code (e.g. `_.toUpperCase`, `n => n + "_"`); values and methods defined in the same module cannot be used.""".stripMargin
     )
   }
 
@@ -89,8 +99,8 @@ private[pickler] object PicklerDerivationError {
   /** jsoniter writes a tuple as a JSON array while tapir has no array-of-heterogeneous-elements schema (a case-class reading would document
     * an object with `_1`, `_2`, ... fields), so no agreeing pair exists.
     */
-  def tupleNotSupported(typeName: String): PicklerDerivationError = PicklerDerivationError(
-    s"""Cannot derive Pickler for $typeName: tuples have no JSON schema in tapir (the codec would write an array,
+  def tupleNotSupported(typeName: String, path: List[String]): PicklerDerivationError = PicklerDerivationError(
+    s"""Cannot derive Pickler for $typeName${at(path)}: tuples have no JSON schema in tapir (the codec would write an array,
        |the schema would document an object). Use a case class instead.""".stripMargin
   )
 
