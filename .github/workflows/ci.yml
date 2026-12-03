@@ -2,7 +2,9 @@ name: CI
 on:
   pull_request:
   push:
-    # steward & dependabot branches are tested by their PRs; testing their pushes too would double the downloads
+    # scala-steward (update/**) & dependabot branches are tested only by their PRs (see the jobs' conditions), as
+    # their pushes would double the runs. Hence, these branch prefixes are reserved for bots: a human-pushed branch
+    # named this way gets no CI.
     branches: ['**', '!update/**', '!dependabot/**']
     tags: [v*]
 permissions:
@@ -13,8 +15,8 @@ env:
   SBT_OPTS: -Xms4g -Xmx4g
 jobs:
   ci:
-    # run on 1) push, 2) external PRs, 3) github-actions PRs
-    # do not run on internal, non-steward PRs since those will be run by push to branch
+    # run on 1) push (except bot branches, see `on.push`), 2) external PRs, 3) steward & dependabot PRs
+    # do not run on internal, non-bot PRs since those will be run by push to branch
     if: |
       github.event_name == 'push' || 
       github.event.pull_request.head.repo.full_name != github.repository ||
