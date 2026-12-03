@@ -122,13 +122,12 @@ object SchemaUtils {
       case _ => schema
     }
 
-  /** Reference to a schema being derived further up the stack — how recursion terminates. */
-  /** The flattened name of a type argument that is a type parameter at the derivation site: taken from its pickler, or its schema;
-    * `fallback` (the type parameter's compile-time name) if neither has one, e.g. for a hand-written pickler of a primitive.
+  /** The flattened name of a type argument that is a type parameter at the derivation site: its pickler's, or `fallback` (the type
+    * parameter's compile-time name) if the pickler has none, e.g. a hand-written pickler of a primitive.
     */
-  def typeArgumentNames(pickler: Pickler[?], fallback: String): List[String] =
-    pickler.typeName.orElse(pickler.schema.name).fold(List(fallback))(name => name.fullName :: name.typeParameterShortNames)
+  def typeArgumentNames(pickler: Pickler[?], fallback: List[String]): List[String] = pickler.flattenedName.getOrElse(fallback)
 
+  /** Reference to a schema being derived further up the stack — how recursion terminates. */
   def refSchema[T](name: SName): Schema[T] = Schema[T](SRef[T](name))
 
   // -- Wrappers ---------------------------------------------------------------------------------------------------
@@ -152,8 +151,8 @@ object SchemaUtils {
 
   /** Mirrors what `Schema.schemaForMap` generates, but with our own derived value schema.
     *
-    * `typeParameters` is computed by the macro with core's own `SNameMacros`: the key type is omitted (it is `String`), the value's name
-    * comes first and its type arguments are flattened after it.
+    * In `typeParameters`, the key type is omitted (it is `String`), the value's name comes first and its type arguments are flattened after
+    * it.
     */
   @SuppressWarnings(Array("org.wartremover.warts.AsInstanceOf"))
   def mapSchema[V](valueSchema: Schema[V], typeParameters: List[String]): Schema[Any] =

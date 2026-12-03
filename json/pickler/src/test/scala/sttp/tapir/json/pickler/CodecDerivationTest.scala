@@ -81,10 +81,12 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     flat.encode(FlatClassWithOption("fieldA value", None, true)) shouldBe """{"fieldA":"fieldA value","fieldC":true}"""
     flat.decode("""{"fieldA":"x","fieldC":false}""") shouldBe Value(FlatClassWithOption("x", None, false))
     flat.decode("""{"fieldA":"x","fieldB":null,"fieldC":false}""") shouldBe Value(FlatClassWithOption("x", None, false))
-    {
-      import sttp.tapir.generic.auto.*
-      Pickler.derived[NestedClassWithOption].schema shouldBe Schema.derived[NestedClassWithOption]
-    }
+  }
+
+  it should "derive the same schema as Schema.derived for Option and Array fields" in {
+    import sttp.tapir.generic.auto.*
+    Pickler.derived[NestedClassWithOption].schema shouldBe Schema.derived[NestedClassWithOption]
+    Pickler.derived[NestedClassWithArray].schema shouldBe Schema.derived[NestedClassWithArray]
   }
 
   it should "encode None as null when transientNone is off" in {
@@ -112,10 +114,6 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     val pickler = Pickler.derived[NestedClassWithArray]
     pickler.toCodec.encode(NestedClassWithArray(Array(FlatClassWithArray("a2", Array()), FlatClassWithArray("a3", Array(-10))))) shouldBe
       """{"innerField":[{"fieldA":"a2","fieldB":[]},{"fieldA":"a3","fieldB":[-10]}]}"""
-    {
-      import sttp.tapir.generic.auto.*
-      pickler.schema shouldBe Schema.derived[NestedClassWithArray]
-    }
   }
 
   it should "encode and decode a Map with String keys" in {
@@ -176,6 +174,23 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
       Schema.SName(boxedName, List(boxedName, "scala.Int"))
     )
     mapped[Int](using Pickler.derived).schema.name shouldBe Some(Schema.SName("Map", List("scala.Int")))
+  }
+
+  it should "name a generic method's type argument whose pickler is not derived" in {
+    def boxed[A: Pickler]: Pickler[Boxed[A]] = Pickler.derived[Boxed[A]]
+    val stringCodec = Pickler.derived[String].codec
+    val named = Pickler.fromSchemaAndCodec(Schema.string[String].name(Schema.SName("my.Text")), stringCodec)
+    boxed[String](using named).schema.name.map(_.typeParameterShortNames) shouldBe Some(List("my.Text"))
+    // No name to take: the type parameter's own.
+    val unnamed = Pickler.fromSchemaAndCodec(Schema.string[String], stringCodec)
+    boxed[String](using unnamed).schema.name.map(_.typeParameterShortNames.map(_.split('.').last)) shouldBe Some(List("A"))
+    boxed[Option[Int]](using Pickler.derived[Int].asOption).schema.name shouldBe Pickler.derived[Boxed[Option[Int]]].schema.name
+    boxed[Array[Int]](using Pickler.derived[Int].asArray).schema.name shouldBe Pickler.derived[Boxed[Array[Int]]].schema.name
+  }
+
+  it should "name a generic method's higher-kinded type argument once" in {
+    def boxedF[F[_]](using Pickler[F[Int]]): Pickler[Boxed[F[Int]]] = Pickler.derived[Boxed[F[Int]]]
+    boxedF[List](using Pickler.derived).schema.name shouldBe Pickler.derived[Boxed[List[Int]]].schema.name
   }
 
   it should "use the constructor of a case class whose constructor is private where it is accessible" in {

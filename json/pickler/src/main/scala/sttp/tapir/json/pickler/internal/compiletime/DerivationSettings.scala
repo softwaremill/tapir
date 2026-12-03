@@ -3,7 +3,7 @@ package sttp.tapir.json.pickler.internal.compiletime
 import scala.concurrent.duration.*
 import scala.util.Try
 
-/** Reads the `-Xmacro-settings:<namespace>.<key>=<value>` options:
+/** Reads the `-Xmacro-settings:tapirPickler.<key>=<value>` options:
   *   - `timeout`: the derivation timeout, in seconds or as a `Duration` string (`30s`, `2 minutes`);
   *   - `logDerivation`: `true` or `false`.
   *
@@ -12,13 +12,11 @@ import scala.util.Try
   */
 private[pickler] trait DerivationSettings { this: hearth.MacroCommons =>
 
-  protected def derivationSettingsNamespace: String
-
   private lazy val settings: List[(String, String)] =
-    DerivationSettings.inNamespace(Environment.XMacroSettings, derivationSettingsNamespace)
+    DerivationSettings.inNamespace(Environment.XMacroSettings, DerivationSettings.Namespace)
 
   private def orAbort[T](setting: Either[String, T]): T =
-    setting.fold(error => Environment.reportErrorAndAbort(s"$derivationSettingsNamespace.$error"), identity)
+    setting.fold(error => Environment.reportErrorAndAbort(s"${DerivationSettings.Namespace}.$error"), identity)
 
   protected lazy val derivationTimeout: FiniteDuration = orAbort(DerivationSettings.timeout(settings))
 
@@ -29,6 +27,8 @@ private[pickler] trait DerivationSettings { this: hearth.MacroCommons =>
 }
 
 private[pickler] object DerivationSettings {
+
+  val Namespace = "tapirPickler"
 
   /** Hearth's own default (2s) fails large but legitimate derivations on a busy machine; runaway recursion is caught separately. */
   val DefaultTimeout: FiniteDuration = 60.seconds

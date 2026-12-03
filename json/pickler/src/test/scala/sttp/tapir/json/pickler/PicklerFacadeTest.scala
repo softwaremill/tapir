@@ -258,6 +258,21 @@ class PicklerFacadeTest extends AnyFlatSpec with Matchers {
 
   behavior of "ReaderConfig"
 
+  it should "leave jsoniter's hex dump out of decode errors by default, also inside an Either" in {
+    val hexDump = "+----------+"
+    def message(result: DecodeResult[?]): String = result match {
+      case DecodeResult.Error(_, e: DecodeResult.Error.JsonDecodeException) => e.underlying.getMessage
+      case other                                                            => fail(s"expected a JSON decode error, got $other")
+    }
+    // Control: jsoniter's own default includes it.
+    val withDump = scala.util.Try(
+      com.github.plokhotnyuk.jsoniter_scala.core.readFromString[Int]("x", ReaderConfig)(using Pickler.derived[Int].codec)
+    )
+    withDump.failed.get.getMessage should include(hexDump)
+    message(Pickler.derived[Int].toCodec.decode("x")) should not include hexDump
+    message(Pickler.derived[ClassWithEither].toCodec.decode("""{"fieldA":"a","fieldB":1}""")) should not include hexDump
+  }
+
   it should "decode using the ReaderConfig given in scope" in {
     val body = "1 trailing"
     jsonBody[Int](using Pickler.derived[Int]).codec.decode(body) shouldBe a[DecodeResult.Error]

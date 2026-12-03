@@ -31,8 +31,6 @@ final private[pickler] class PicklerMacros(q: Quotes)
     with CodecDerivation
     with PlatformSupportScala3 {
 
-  override protected def derivationSettingsNamespace: String = "tapirPickler"
-
   /** Centralised `Type.of[...]` instances.
     *
     * These must not be written as `implicit val`s in the scope where they are also the implicit being summoned: Hearth resolves `Type[A]`
@@ -54,6 +52,9 @@ final private[pickler] class PicklerMacros(q: Quotes)
   // ---------------------------------------------------------------------------------------------------------------
   // Entry points
   // ---------------------------------------------------------------------------------------------------------------
+
+  // The schema and the codec are derived with `parTuple`, so that the errors of both halves are reported. That is safe: the codec half
+  // uses none of the schema half's `MLocal`s, and the `ValDefsCache` local is shared, not forked, between parallel branches.
 
   /** Full type class instance: `Schema` + `JsonValueCodec`, derived together. */
   def derivePickler[A: Type](configExpr: Expr[PicklerConfiguration]): Expr[Pickler[A]] = {
@@ -266,7 +267,7 @@ final private[pickler] class PicklerMacros(q: Quotes)
           // Registers the providers behind `IsCollection`, `IsMap`, `IsOption` etc.; without them those extractors never match.
           val _ = runSafe(Environment.loadStandardExtensions().toMIO(allowFailures = false))
           unknownSettings.foreach { key =>
-            runSafe(Log.warn(s"Unknown setting -Xmacro-settings:$derivationSettingsNamespace.$key, ignored"))
+            runSafe(Log.warn(s"Unknown setting -Xmacro-settings:${DerivationSettings.Namespace}.$key, ignored"))
           }
           val result = body(cache, runSafe)
           val vals = runSafe(cache.get)
@@ -321,16 +322,13 @@ final private[pickler] class PicklerMacros(q: Quotes)
   }
 
   // ---------------------------------------------------------------------------------------------------------------
-  // Schema chain entry
+  // Schema derivation entry
   // ---------------------------------------------------------------------------------------------------------------
 
-  /** Entry into the schema rule pipeline.
+  /** Entry into [[deriveSchemaFor]].
     *
     * The `inProgress` set is created here, once per expansion, so that the recursion guard has the same lifetime as the `ValDefsCache` it
     * cooperates with.
-    *
-    * The entry points derive the schema and the codec with `parTuple`, so that the errors of both halves are reported. That is safe: the
-    * codec half uses none of the schema half's `MLocal`s, and the `ValDefsCache` local is shared, not forked, between parallel branches.
     */
   private def deriveSchemaRecursively[A: Type](cache: MLocal[ValDefsCache], env: DerivationEnv): MIO[Expr[Schema[A]]] = {
     val inProgress: MLocal[TypeMap[Unit]] = MLocal(TypeMap.empty[Unit])(identity)(_ ++ _)
@@ -364,7 +362,7 @@ final private[pickler] class PicklerMacros(q: Quotes)
       .mkString("\n")
     val hint =
       "Enable debug logging with: import sttp.tapir.json.pickler.debug.logDerivationForPickler " +
-        s"or the scalac option -Xmacro-settings:$derivationSettingsNamespace.logDerivation=true"
+        s"or the scalac option -Xmacro-settings:${DerivationSettings.Namespace}.logDerivation=true"
     if (errorLogs.nonEmpty)
       s"""Pickler derivation failed with the following errors:
          |$errorsRendered
@@ -473,17 +471,23 @@ private[compiletime] trait PlatformSupportScala3 extends PlatformSupport { this:
     else SNameMacros.typeFullNameFromTpe(tpe)
   }
 
-  protected def flattenedTypeArguments[A: Type]: List[String] = SNameMacros.extractTypeArguments(TypeRepr.of[A].dealias)
-
-  // The same traversal as `SNameMacros.extractTypeArguments`.
-  protected def flattenedTypeArgumentParts[A: Type]: List[Either[String, ??]] = {
-    def all(tpe: TypeRepr): List[TypeRepr] = tpe match {
-      case applied: AppliedType => applied.args.flatMap(arg => arg :: all(arg))
+  // The traversal of `SNameMacros.extractTypeArguments`, except that the arguments of a type parameter (`F` in `F[Int]`) are named by its
+  // pickler, with the rest of the type.
+  protected def flattenedTypeArgumentNames[A: Type]: List[TypeArgumentName] = {
+    def staticNames(tpe: TypeRepr): List[String] = tpe match {
+      case applied: AppliedType => applied.args.flatMap(arg => SNameMacros.typeFullNameFromTpe(arg) :: staticNames(arg))
       case _                    => Nil
     }
-    all(TypeRepr.of[A].dealias).map { arg =>
-      if (isAbstract(arg)) Right(arg.as_??) else Left(SNameMacros.typeFullNameFromTpe(arg))
+    def names(tpe: TypeRepr): List[TypeArgumentName] = tpe match {
+      case applied: AppliedType =>
+        applied.args.flatMap { arg =>
+          val name = SNameMacros.typeFullNameFromTpe(arg)
+          if (isAbstract(arg)) List(TypeArgumentName.FromPickler(arg.as_??, name :: staticNames(arg)))
+          else TypeArgumentName.Static(name) :: names(arg)
+        }
+      case _ => Nil
     }
+    names(TypeRepr.of[A].dealias)
   }
 
   protected def isAbstractType[A: Type]: Boolean = isAbstract(TypeRepr.of[A])

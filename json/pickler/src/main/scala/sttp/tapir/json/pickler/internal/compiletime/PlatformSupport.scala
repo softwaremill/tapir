@@ -29,12 +29,25 @@ private[pickler] trait PlatformSupport { this: MacroCommons =>
   /** The type arguments of `A`, flattened and fully qualified the way tapir core's `SNameMacros.extractTypeArguments` does it:
     * `Foo[Bar[Baz], Qux]` gives `List("Bar", "Baz", "Qux")`. Empty for a non-applied type.
     */
-  protected def flattenedTypeArguments[A: Type]: List[String]
+  protected final def flattenedTypeArguments[A: Type]: List[String] = flattenedTypeArgumentNames[A].flatMap(_.compileTimeNames)
 
-  /** As [[flattenedTypeArguments]], but a type argument that is a type parameter (of an enclosing method or class) is given as its type:
-    * its name is only known at runtime.
-    */
-  protected def flattenedTypeArgumentParts[A: Type]: List[Either[String, ??]]
+  /** As [[flattenedTypeArguments]], but a type argument that is a type parameter (of an enclosing method or class) is named at runtime. */
+  protected def flattenedTypeArgumentNames[A: Type]: List[TypeArgumentName]
+
+  /** The name(s) a type argument contributes to a flattened type name. */
+  protected sealed trait TypeArgumentName {
+    def compileTimeNames: List[String]
+  }
+  protected object TypeArgumentName {
+
+    /** Known at compile time. */
+    final case class Static(name: String) extends TypeArgumentName {
+      def compileTimeNames: List[String] = List(name)
+    }
+
+    /** A type parameter, named by its pickler at runtime; `compileTimeNames` (the parameter's own) if it has no pickler with a name. */
+    final case class FromPickler(tpe: ??, compileTimeNames: List[String]) extends TypeArgumentName
+  }
 
   /** Whether `A` is a type parameter (of an enclosing method or class), or another abstract type. */
   protected def isAbstractType[A: Type]: Boolean

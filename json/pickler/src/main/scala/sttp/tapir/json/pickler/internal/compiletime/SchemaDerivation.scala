@@ -46,7 +46,7 @@ private[pickler] trait SchemaDerivation {
   // Context
   // -----------------------------------------------------------------------------------------------------------------
 
-  /** Everything a schema rule needs, threaded through the recursion.
+  /** Everything schema derivation needs, threaded through the recursion.
     *
     * `inProgress` is the recursion guard: a type is added before its children are derived and restored (not merely removed) afterwards, so
     * that sibling branches do not see each other's entries. `path` leads from the derived type to `tpe`, for error messages.
@@ -139,7 +139,7 @@ private[pickler] trait SchemaDerivation {
     * That is where primitives, `String`, `java.time` types and any user-provided schema for a non-structural type are resolved —
     * `Schema.schemaForInt` and friends live on the `Schema` companion and need no import. Keeping the implicit search away from the
     * structural shapes is load-bearing: with `sttp.tapir.generic.auto.*` in scope, `Schema.derivedSchema` would resolve every case class
-    * through magnolia instead of through our rules (which name types and fold annotations differently), and summoning tapir's own
+    * through magnolia instead of through this derivation (which names types and fold annotations differently), and summoning tapir's own
     * `Schema[Option[A]]` would make the *compiler* search for `Schema[A]`, out of our control. `summonExprIgnoring` would not help with the
     * latter: on Scala 3, an ignored implicit is still a candidate for the implicit parameters of the one found.
     *
@@ -226,8 +226,10 @@ private[pickler] trait SchemaDerivation {
     implicit val StringT: Type[String] = STypes.StringT
     // tapir's own convention (`SchemaMacros.generateSchemaForMap`): a `String` key contributes nothing to the name,
     // the value's name comes first and its type arguments are flattened in after it.
-    val valueName = if (isAbstractType[Value]) Right(value) else Left(tapirFullName[Value])
-    val typeParams = typeNamesExpr(valueName :: flattenedTypeArgumentParts[Value])
+    val valueName =
+      if (isAbstractType[Value]) List(TypeArgumentName.FromPickler(value, tapirFullName[Value] :: flattenedTypeArguments[Value]))
+      else TypeArgumentName.Static(tapirFullName[Value]) :: flattenedTypeArgumentNames[Value]
+    val typeParams = typeNamesExpr(valueName)
     deriveSchemaFor[Value](using sctx.nest[Value]).map { schema =>
       Expr.quote(SchemaUtils.mapSchema[Value](Expr.splice(schema), Expr.splice(typeParams)).asInstanceOf[Schema[A]])
     }
@@ -475,23 +477,23 @@ private[pickler] trait SchemaDerivation {
     implicit val SNameT: Type[SName] = STypes.SNameT
     implicit val StringT: Type[String] = STypes.StringT
     val fullName = Expr(tapirFullName[A])
-    val typeParameters = typeNamesExpr(flattenedTypeArgumentParts[A])
+    val typeParameters = typeNamesExpr(flattenedTypeArgumentNames[A])
     Expr.quote(SName(Expr.splice(fullName), Expr.splice(typeParameters)))
   }
 
-  private def typeNamesExpr(parts: List[Either[String, ??]]): Expr[List[String]] = {
+  private def typeNamesExpr(names: List[TypeArgumentName]): Expr[List[String]] = {
     implicit val StringT: Type[String] = STypes.StringT
     implicit val ListStringT: Type[List[String]] = STypes.ListStringT
-    parts.foldRight(Expr.quote(List.empty[String])) {
-      case (Left(name), tail) =>
+    names.foldRight(Expr.quote(List.empty[String])) {
+      case (TypeArgumentName.Static(name), tail) =>
         val nameExpr = Expr(name)
         Expr.quote(Expr.splice(nameExpr) :: Expr.splice(tail))
-      case (Right(parameter), tail) =>
+      case (TypeArgumentName.FromPickler(parameter, compileTimeNames), tail) =>
         import parameter.Underlying as P
-        val fallback = Expr(tapirFullName[P])
-        typeParameterPickler[P] match {
+        val fallback = Expr(compileTimeNames)
+        summonUserPickler[P] match {
           case Some(pickler) => Expr.quote(SchemaUtils.typeArgumentNames(Expr.splice(pickler), Expr.splice(fallback)) ::: Expr.splice(tail))
-          case None          => Expr.quote(Expr.splice(fallback) :: Expr.splice(tail))
+          case None          => Expr.quote(Expr.splice(fallback) ::: Expr.splice(tail))
         }
     }
   }

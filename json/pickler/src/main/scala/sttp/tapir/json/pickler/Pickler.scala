@@ -29,6 +29,10 @@ trait Pickler[A] {
     */
   private[pickler] def typeName: Option[Schema.SName] = None
 
+  /** [[typeName]] or the schema's name, flattened: the full name followed by the type arguments. */
+  private[pickler] final def flattenedName: Option[List[String]] =
+    typeName.orElse(schema.name).map(name => name.fullName :: name.typeParameterShortNames)
+
   /** Converts this pickler into a tapir JSON [[JsonCodec]], combining the derived schema with the derived jsoniter-scala codec.
     *
     * Decoding uses the jsoniter-scala `ReaderConfig` given in scope, if any.
@@ -38,14 +42,16 @@ trait Pickler[A] {
 
   /** A pickler for `Option[A]`: the schema is marked optional, `None` is written as `null`. */
   final def asOption: Pickler[Option[A]] =
-    Pickler.fromSchemaAndCodec(schema.asOption, internal.runtime.CodecCombinators.option(codec))
+    internal.runtime.PicklerFactories
+      .named(schema.asOption, internal.runtime.CodecCombinators.option(codec), flattenedName.map(Schema.SName("scala.Option", _)))
 
   /** A pickler for a collection of `A`, written as a JSON array. */
   final def asIterable[C[X] <: Iterable[X]](using Factory[A, C[A]]): Pickler[C[A]] =
     Pickler.fromSchemaAndCodec(schema.asIterable[C], internal.runtime.CodecCombinators.iterable[A, C](codec))
 
   final def asArray(using ClassTag[A]): Pickler[Array[A]] =
-    Pickler.fromSchemaAndCodec(schema.asArray, internal.runtime.CodecCombinators.array(codec))
+    internal.runtime.PicklerFactories
+      .named(schema.asArray, internal.runtime.CodecCombinators.array(codec), flattenedName.map(Schema.SName("scala.Array", _)))
 }
 
 object Pickler {
@@ -60,8 +66,7 @@ object Pickler {
 
   /** Derive only the tapir [[Schema]] for `A`, without building a codec.
     *
-    * This is the entry point used by the schema-focused regression tests, and is also useful on its own when a type is only ever
-    * documented, never serialized.
+    * Useful when a type is only documented, never serialized.
     */
   inline def schemaFor[A](using inline config: PicklerConfiguration): Schema[A] =
     ${ internal.compiletime.PicklerMacros.deriveSchemaOnlyImpl[A]('config) }

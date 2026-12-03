@@ -306,7 +306,8 @@ Note that a bare `given JsonValueCodec[X]` for a case class or sealed hierarchy 
 * Value classes (case classes extending `AnyVal`) are serialised as the wrapped value, and documented as such.
 * Tuples are not supported: a tuple would be documented as an object and written as an array. Use a case class.
 * A `ZonedDateTime` is written as an RFC 3339 date-time with an offset only, e.g. `2024-01-01T10:00:00+01:00`: a region zone such as `[Europe/Paris]` is dropped. Both forms are read.
-* In a generic method such as `def boxed[T: Pickler] = Pickler.derived[Box[T]]`, the schema name takes `T`'s name from its pickler, so `boxed[Int]` and `boxed[String]` get different names. A pickler created with `Pickler.fromSchemaAndCodec` provides only its schema's name, if any.
+* In a generic method such as `def boxed[T: Pickler] = Pickler.derived[Box[T]]`, the schema name takes `T`'s name from its pickler, so `boxed[Int]` and `boxed[String]` get different names. A pickler created with `Pickler.fromSchemaAndCodec` or `asIterable` provides only its schema's name, if any.
+* Scala default values of fields are evaluated once, when the schema is created, to be shown in it. A default such as `UUID.randomUUID()` is shown as one fixed value, and a default that throws fails when the pickler is first used.
 * To log the derivation, import `sttp.tapir.json.pickler.debug.logDerivationForPickler`, or set `-Xmacro-settings:tapirPickler.logDerivation=true`.
 * The derivation times out after 60 seconds. Change this with `-Xmacro-settings:tapirPickler.timeout=<value>` (seconds, or a duration such as `30s`).
 * An invalid `tapirPickler.timeout` or `tapirPickler.logDerivation` value fails compilation; an unknown `tapirPickler.*` key causes a warning at every derivation.

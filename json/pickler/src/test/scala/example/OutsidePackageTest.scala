@@ -23,9 +23,17 @@ class OutsidePackageTest extends AnyFlatSpec with Matchers {
     pickler.toCodec.decode(json) shouldBe sttp.tapir.DecodeResult.Value(value)
     SchemaJsonAgreement.mismatches(pickler.schema, ujson.read(json)) shouldBe Nil
   }
+
+  it should "derive in a generic method" in {
+    def boxed[A: Pickler]: Pickler[Box[A]] = Pickler.derived[Box[A]]
+    boxed[Int](using Pickler.derived).schema.name shouldBe Some(
+      sttp.tapir.Schema.SName("example.OutsidePackageTest.Box", List("scala.Int"))
+    )
+  }
 }
 
 object OutsidePackageTest {
+  case class Box[A](value: A)
   sealed trait Shape
   case class Circle(r: Double) extends Shape
   case object Empty extends Shape

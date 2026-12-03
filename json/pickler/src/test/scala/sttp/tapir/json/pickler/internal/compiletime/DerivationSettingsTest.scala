@@ -1,8 +1,7 @@
-package sttp.tapir.json.pickler
+package sttp.tapir.json.pickler.internal.compiletime
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
-import sttp.tapir.json.pickler.internal.compiletime.DerivationSettings
 
 import scala.concurrent.duration.*
 

@@ -6,7 +6,7 @@ import hearth.std.*
 
 /** The one place where a type is taken apart.
   *
-  * Both halves of the derivation — the schema rules in [[SchemaDerivation]] and the codec walk in [[CodecDerivation]] — consume the
+  * Both halves of the derivation — the schema derivation in [[SchemaDerivation]] and the codec walk in [[CodecDerivation]] — consume the
   * [[Shape]] computed here, so they cannot disagree about *what* a type is: whether `String` is a scalar or a collection of `Char`, whether
   * an `Either` is a coproduct, whether a hierarchy is an enumeration (bare strings) or a coproduct (discriminated objects), and so on. What
   * each half *does* with a shape is its own business; the classification is not.
