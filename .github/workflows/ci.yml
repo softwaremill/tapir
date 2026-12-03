@@ -11,8 +11,10 @@ env:
   # .sbtopts specifies 8g, which is needed to import into IntelliJ, but on GH that exceeds the maximum available memory
   SBT_OPTS: -Xms4g -Xmx4g
 jobs:
-  # Downloads the dependencies of all `ci` matrix entries into one cache, which the `ci` jobs only restore. Otherwise,
-  # the first `ci` job to finish would save a cache with only its own dependencies.
+  # Computes the dependencies cache key, and on master, downloads the dependencies of all the other jobs into one cache,
+  # which these jobs only restore. Otherwise, the first job to finish would save a cache with only its own dependencies.
+  # Other branches don't save a cache: they can't share it with each other, and the ~2GB entries would evict master's
+  # cache. If their dependencies differ, they restore master's latest cache, and download only the difference.
   deps-cache:
     # same condition as for `ci`
     if: |
@@ -21,16 +23,31 @@ jobs:
       github.event.pull_request.user.login == 'softwaremill-ci' ||
       github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
+    env:
+      SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      restore-key: ${{ steps.key.outputs.restore-key }}
     steps:
     - name: Checkout
       uses: actions/checkout@v7
+    - name: Compute cache key
+      id: key
+      # the year starts a fresh cache yearly, dropping unused dependency versions
+      run: |
+        restore_key="sbt-deps-$(date -u +%Y)-"
+        echo "restore-key=$restore_key" >> "$GITHUB_OUTPUT"
+        echo "key=$restore_key${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt', 'examples/src/**/*.scala', '.github/scripts/install-scala-cli.sh') }}" >> "$GITHUB_OUTPUT"
     - uses: sbt/setup-sbt@7e114eae4f32ec3f93c851c2793376a77f384409 # v1, specifically v1.5.15
+      if: env.SAVE_CACHE == 'true'
     - name: Set up JDK
+      if: env.SAVE_CACHE == 'true'
       uses: actions/setup-java@v6.3.0
       with:
         distribution: 'temurin'
         java-version: 21
     - name: Cache dependencies
+      if: env.SAVE_CACHE == 'true'
       id: cache
       uses: actions/cache@v6
       with:
@@ -38,15 +55,21 @@ jobs:
           ~/.cache/coursier
           ~/.ivy2/cache
           ~/.sbt
-        key: sbt-deps-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt') }}
-        restore-keys: sbt-deps-
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.restore-key }}
+    - name: Install scala-cli
+      if: env.SAVE_CACHE == 'true' && steps.cache.outputs.cache-hit != 'true'
+      run: .github/scripts/install-scala-cli.sh
     - name: Resolve dependencies
-      if: steps.cache.outputs.cache-hit != 'true'
+      if: env.SAVE_CACHE == 'true' && steps.cache.outputs.cache-hit != 'true'
+      timeout-minutes: 40
       # the env vars change which projects are aggregated; the sbt server keeps the env it was started with, hence the
       # `shutdown` before the next run
+      # besides `update`, downloads what's otherwise resolved on demand: the Scala.js linker, and the examples'
+      # dependencies, Bloop & the compiler used by scala-cli
       run: |
-        STTP_NATIVE=1 sbt -v "update; shutdown"
-        ONLY_LOOM=1 sbt -v "update; shutdown"
+        STTP_NATIVE=1 sbt -v "update; Global/scalaJSLinkerImpl/fullClasspath; shutdown"
+        ONLY_LOOM=1 sbt -v "update; examples/verifyExamplesCompileUsingScalaCli; shutdown"
 
   ci:
     # run on 1) push, 2) external PRs, 3) github-actions PRs
@@ -89,7 +112,8 @@ jobs:
           ~/.cache/coursier
           ~/.ivy2/cache
           ~/.sbt
-        key: sbt-deps-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt') }}
+        key: ${{ needs.deps-cache.outputs.key }}
+        restore-keys: ${{ needs.deps-cache.outputs.restore-key }}
     - name: Install sam cli
       if: matrix.java == '17'
       run: |
@@ -116,9 +140,7 @@ jobs:
         echo "STTP_NATIVE=1" >> $GITHUB_ENV
     - name: Install scala-cli
       if: matrix.target-platform == 'JVM' && matrix.java == '21' && matrix.scala-version == '3'
-      uses: VirtusLab/scala-cli-setup@3f5bf11a33bb88343238780c18257c8fa43789e1 # main, specifically v1.18.0
-      with:
-        jvm: '' # needed because scala-cli-setup otherwise forces the installation of their default JVM (17)
+      run: .github/scripts/install-scala-cli.sh
     - name: Enable Loom-specific modules
       if: matrix.java == '21'
       run: echo "ONLY_LOOM=1" >> $GITHUB_ENV
@@ -240,7 +262,8 @@ jobs:
           ~/.cache/coursier
           ~/.ivy2/cache
           ~/.sbt
-        key: sbt-deps-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt') }}
+        key: ${{ needs.deps-cache.outputs.key }}
+        restore-keys: ${{ needs.deps-cache.outputs.restore-key }}
     - name: Check MiMa
       run: sbt -v mimaReportBinaryIssues
 
@@ -273,13 +296,14 @@ jobs:
           ~/.cache/coursier
           ~/.ivy2/cache
           ~/.sbt
-        key: sbt-deps-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt') }}
+        key: ${{ needs.deps-cache.outputs.key }}
+        restore-keys: ${{ needs.deps-cache.outputs.restore-key }}
     - name: Test the sbt 1 and sbt 2 plugins
       run: sbt -v "openapiCodegenSbt2_12/scripted ; openapiCodegenSbt/scripted"
 
   publish:
     name: Publish release
-    needs: [ci, codegen-sbt-plugin]
+    needs: [deps-cache, ci, codegen-sbt-plugin]
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     strategy:
@@ -301,7 +325,8 @@ jobs:
             ~/.cache/coursier
             ~/.ivy2/cache
             ~/.sbt
-          key: sbt-deps-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt') }}
+          key: ${{ needs.deps-cache.outputs.key }}
+          restore-keys: ${{ needs.deps-cache.outputs.restore-key }}
       - name: Install libidn2-dev libcurl3-dev
         if: matrix.java == '17'
         run: |
