@@ -15,7 +15,7 @@ list_files() {
     if [[ -d "$dir" ]]; then find "$dir" -type f; fi
   done <<< "$DEPS_CACHE_PATHS" |
     # these change on every run, and would cause saving the cache every time
-    { grep -v -E '\.lock$|/\.sbt/boot/update\.log$|/\.sbt/[^/]+/(server|staging|preferences)/' || true; } |
+    { grep -v -E '\.(lock|part)$|/\.sbt/boot/update\.log$|/\.sbt/[^/]+/(server|staging|preferences)/' || true; } |
     sed "s|^$HOME/||" |
     sort
 }

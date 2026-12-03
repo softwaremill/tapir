@@ -57,12 +57,15 @@ runs:
     shell: bash
     run: ${{ github.action_path }}/../../scripts/deps-cache-delta.sh snapshot
 
+  # failing to update the cache only costs downloads in later runs, so it doesn't fail the job
   - name: Collect the added files
+    continue-on-error: true
     id: collect
     if: inputs.mode == 'upload-delta' && github.event_name == 'push' && github.ref == 'refs/heads/master'
     shell: bash
     run: ${{ github.action_path }}/../../scripts/deps-cache-delta.sh collect "$RUNNER_TEMP/deps-delta-${{ inputs.name }}.tar"
   - name: Upload the added files
+    continue-on-error: true
     if: steps.collect.outcome == 'success'
     uses: actions/upload-artifact@v7
     with:
@@ -73,10 +76,12 @@ runs:
       compression-level: 0
 
   - name: Add the files to the cache
+    continue-on-error: true
     if: steps.delta.outputs.found == 'true'
     shell: bash
     run: for f in "$RUNNER_TEMP"/deps-delta/*.tar; do tar -C "$HOME" -xf "$f"; done
   - name: Save
+    continue-on-error: true
     if: steps.delta.outputs.found == 'true'
     uses: actions/cache/save@v6
     with:
