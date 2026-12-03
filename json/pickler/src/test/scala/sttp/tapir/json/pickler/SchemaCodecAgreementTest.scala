@@ -5,6 +5,8 @@ import org.scalacheck.Arbitrary
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import org.scalatestplus.scalacheck.ScalaCheckPropertyChecks
+import sttp.tapir.ValidationResult
+import sttp.tapir.DecodeResult.Error.JsonError
 
 /** For generated values of every fixture, under every configuration: the JSON the codec writes has the shape the schema documents
   * (`SchemaJsonAgreement`), and decodes back to the value. This is the entire reason for deriving the two together -- the property the
@@ -51,6 +53,18 @@ class SchemaCodecAgreementTest extends AnyFlatSpec with Matchers with ScalaCheck
         PicklerConfiguration.default.withSnakeCaseMemberNames.withDiscriminator("t").withFullKebabCaseDiscriminatorValues
       )
     )
+  }
+
+  behavior of "SchemaJsonAgreement"
+
+  it should "require seconds in a date-time" in {
+    val schema = sttp.tapir.Schema.schemaForOffsetDateTime
+    SchemaJsonAgreement.mismatches(schema, ujson.Str("2024-01-01T10:00:00Z")) shouldBe Nil
+    SchemaJsonAgreement.mismatches(schema, ujson.Str("2024-01-01T10:00Z")) should not be empty
+  }
+
+  it should "reject a malformed uuid" in {
+    SchemaJsonAgreement.mismatches(sttp.tapir.Schema.schemaForUUID, ujson.Str("not-a-uuid")) should not be empty
   }
 
   behavior of "schema/codec agreement"
@@ -100,11 +114,40 @@ class SchemaCodecAgreementTest extends AnyFlatSpec with Matchers with ScalaCheck
     agreeUnderEveryConfiguration[MutualA]
   }
 
+  it should "hold for java.time and UUID leaves, including their formats" in {
+    agree(Pickler.derived[TimeLeaves])
+  }
+
+  it should "hold for a case class with more than 22 fields" in {
+    agree(Pickler.derived[Wide])
+  }
+
+  it should "hold for a case class with several parameter lists" in {
+    val pickler = Pickler.derived[MultipleParameterLists]
+    agree(pickler)
+    // `b` is not part of the case class's equality, which `agree` relies on.
+    pickler.toCodec.decode(pickler.toCodec.encode(MultipleParameterLists(1)("x"))).map(_.b) shouldBe sttp.tapir.DecodeResult.Value("x")
+  }
+
+  it should "hold for Java enums" in {
+    agree(Pickler.derived[WithJavaEnums])
+  }
+
+  it should "hold for a sealed hierarchy with a generic subtype" in {
+    agreeUnderEveryConfiguration[Opt[Int]]
+  }
+
+  it should "hold for types compiled in another module, read from TASTy" in {
+    agreeUnderEveryConfiguration[ValidationResult]
+    agree(Pickler.derived[JsonError])
+  }
+
   it should "hold for non-structural roots" in {
     agree(Pickler.derived[List[FlatClass]])
     agree(Pickler.derived[Option[Status]])
     agree(Pickler.derived[Map[String, Tree]])
     agree(Pickler.derived[Either[List[Int], Status]])
+    agree(Pickler.derived[Array[Byte]])
   }
 
   it should "hold for a user pickler for a nested type" in {

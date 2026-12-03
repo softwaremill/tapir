@@ -3,9 +3,11 @@ package sttp.tapir.json.pickler
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import sttp.tapir.DecodeResult.Value
-import sttp.tapir.Schema.annotations.{default, encodedName}
+import sttp.tapir.Schema.annotations.encodedName
 import sttp.tapir.SchemaType.{SCoproduct, SProduct, SString}
 import sttp.tapir.{DecodeResult, Schema, Validator}
+
+import com.github.plokhotnyuk.jsoniter_scala.core.{JsonReader, JsonValueCodec, JsonWriter}
 
 import java.util.UUID
 
@@ -81,10 +83,22 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     flat.decode("""{"fieldA":"x","fieldB":null,"fieldC":false}""") shouldBe Value(FlatClassWithOption("x", None, false))
   }
 
+  it should "derive the same schema as Schema.derived for Option and Array fields" in {
+    import sttp.tapir.generic.auto.*
+    Pickler.derived[NestedClassWithOption].schema shouldBe Schema.derived[NestedClassWithOption]
+    Pickler.derived[NestedClassWithArray].schema shouldBe Schema.derived[NestedClassWithArray]
+  }
+
   it should "encode None as null when transientNone is off" in {
     given PicklerConfiguration = PicklerConfiguration.default.withTransientNone(false)
     Pickler.derived[FlatClassWithOption].toCodec.encode(FlatClassWithOption("fieldA value2", None, true)) shouldBe
       """{"fieldA":"fieldA value2","fieldB":null,"fieldC":true}"""
+  }
+
+  it should "keep transientNone when other configuration options are set after it" in {
+    given PicklerConfiguration = PicklerConfiguration.default.withTransientNone(false).withSnakeCaseMemberNames.withDiscriminator("t")
+    Pickler.derived[FlatClassWithOption].toCodec.encode(FlatClassWithOption("a", None, true)) shouldBe
+      """{"field_a":"a","field_b":null,"field_c":true}"""
   }
 
   it should "encode empty collections as [] and read a missing collection as empty" in {
@@ -94,6 +108,12 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     nested.encode(NestedClassWithList(List(FlatClassWithList("a2", Nil), FlatClassWithList("a3", List(8, 9))))) shouldBe
       """{"innerField":[{"fieldA":"a2","fieldB":[]},{"fieldA":"a3","fieldB":[8,9]}]}"""
     flat.decode("""{"fieldA":"a"}""") shouldBe Value(FlatClassWithList("a", Nil))
+  }
+
+  it should "encode Array fields" in {
+    val pickler = Pickler.derived[NestedClassWithArray]
+    pickler.toCodec.encode(NestedClassWithArray(Array(FlatClassWithArray("a2", Array()), FlatClassWithArray("a3", Array(-10))))) shouldBe
+      """{"innerField":[{"fieldA":"a2","fieldB":[]},{"fieldA":"a3","fieldB":[-10]}]}"""
   }
 
   it should "encode and decode a Map with String keys" in {
@@ -124,13 +144,63 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     codec.decode("""{"fieldB":"msg205"}""") shouldBe Value(ClassWithScalaDefault("field-a-default", "msg205"))
   }
 
-  it should "NOT fill a missing field from tapir's @default annotation (documented limitation)" in {
-    // jsoniter has no hook for anything but Scala default parameters, so a missing field with only a tapir @default
-    // is a required-field error. The annotation is still reflected in the schema.
-    val pickler = Pickler.derived[ClassWithDefault]
-    pickler.toCodec.decode("""{"fieldB":"x"}""") shouldBe a[DecodeResult.Error]
-    pickler.schema.schemaType.asInstanceOf[SProduct[ClassWithDefault]].fields.head.schema.default.map(_._1) shouldBe
-      Some("field-a-default")
+  it should "work with `derives`" in {
+    summon[Pickler[Book]].toCodec.encode(Book("John", "Hello")) shouldBe """{"author":"John","title":"Hello"}"""
+    summon[Pickler[BookShelf]].toCodec.encode(BookShelf(List(Book("Alice", "Goodbye")))) shouldBe
+      """{"books":[{"author":"Alice","title":"Goodbye"}]}"""
+  }
+
+  it should "work with `derives` on a generic type" in {
+    roundTrip(summon[Pickler[DerivedBox[Book]]], DerivedBox(Book("a", "t")), """{"a":{"author":"a","title":"t"}}""")
+    roundTrip(Pickler.derived[DerivedBox[String]], DerivedBox("s"), """{"a":"s"}""")
+  }
+
+  it should "derive in a generic method, using the type parameter's Pickler" in {
+    def boxed[A: Pickler]: Pickler[Boxed[A]] = Pickler.derived[Boxed[A]]
+    val pickler = boxed[Book]
+    roundTrip(pickler, Boxed(Book("a", "t")), """{"value":{"author":"a","title":"t"}}""")
+  }
+
+  it should "name a type derived in a generic method by the type parameter's actual type" in {
+    def boxed[A: Pickler]: Pickler[Boxed[A]] = Pickler.derived[Boxed[A]]
+    def mapped[A: Pickler]: Pickler[Map[String, A]] = Pickler.derived[Map[String, A]]
+    val boxedName = "sttp.tapir.json.pickler.CodecFixtures.Boxed"
+    boxed[Int](using Pickler.derived).schema.name shouldBe Some(Schema.SName(boxedName, List("scala.Int")))
+    boxed[String](using Pickler.derived).schema.name shouldBe Some(Schema.SName(boxedName, List("java.lang.String")))
+    boxed[List[Book]](using Pickler.derived).schema.name shouldBe Some(
+      Schema.SName(boxedName, List("scala.collection.immutable.List", "sttp.tapir.json.pickler.CodecFixtures.Book"))
+    )
+    boxed[Boxed[Int]](using boxed[Int](using Pickler.derived)).schema.name shouldBe Some(
+      Schema.SName(boxedName, List(boxedName, "scala.Int"))
+    )
+    mapped[Int](using Pickler.derived).schema.name shouldBe Some(Schema.SName("Map", List("scala.Int")))
+  }
+
+  it should "name a generic method's type argument whose pickler is not derived" in {
+    def boxed[A: Pickler]: Pickler[Boxed[A]] = Pickler.derived[Boxed[A]]
+    val stringCodec = Pickler.derived[String].codec
+    val named = Pickler.fromSchemaAndCodec(Schema.string[String].name(Schema.SName("my.Text")), stringCodec)
+    boxed[String](using named).schema.name.map(_.typeParameterShortNames) shouldBe Some(List("my.Text"))
+    // No name to take: the type parameter's own.
+    val unnamed = Pickler.fromSchemaAndCodec(Schema.string[String], stringCodec)
+    boxed[String](using unnamed).schema.name.map(_.typeParameterShortNames.map(_.split('.').last)) shouldBe Some(List("A"))
+    boxed[Option[Int]](using Pickler.derived[Int].asOption).schema.name shouldBe Pickler.derived[Boxed[Option[Int]]].schema.name
+    boxed[Array[Int]](using Pickler.derived[Int].asArray).schema.name shouldBe Pickler.derived[Boxed[Array[Int]]].schema.name
+  }
+
+  it should "name a generic method's higher-kinded type argument once" in {
+    def boxedF[F[_]](using Pickler[F[Int]]): Pickler[Boxed[F[Int]]] = Pickler.derived[Boxed[F[Int]]]
+    boxedF[List](using Pickler.derived).schema.name shouldBe Pickler.derived[Boxed[List[Int]]].schema.name
+  }
+
+  it should "use the constructor of a case class whose constructor is private where it is accessible" in {
+    roundTrip(summon[Pickler[PrivateConstructor]], PrivateConstructor.of(1), """{"a":1}""")
+  }
+
+  it should "reject a case class whose constructor is private where it is not accessible" in {
+    scala.compiletime.testing.typeCheckErrors("Pickler.derived[PrivateConstructor]").map(_.message).mkString should include(
+      "cannot be accessed"
+    )
   }
 
   it should "report an unknown field as skipped rather than failing" in {
@@ -150,7 +220,8 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
   }
 
   it should "apply the member-name transformation to leaf fields too" in {
-    given PicklerConfiguration = PicklerConfiguration.default.withToEncodedName(_.toUpperCase())
+    // a named argument, which the configuration folding has to see through
+    given PicklerConfiguration = PicklerConfiguration.default.withToEncodedName(toEncodedName = _.toUpperCase())
     val codec = Pickler.derived[MyCaseClass].toCodec
     codec.encode(MyCaseClass(ErrorTimeout, "msg18")) shouldBe """{"FIELDA":{"$type":"ErrorTimeout"},"FIELDB":"msg18"}"""
     codec.encode(MyCaseClass(CustomError("customErrMsg"), "msg18")) shouldBe
@@ -159,13 +230,12 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
 
   it should "apply a custom discriminator name" in {
     given PicklerConfiguration = PicklerConfiguration.default.withDiscriminator("kind")
-    val codec = Pickler.derived[MyCaseClass].toCodec
     roundTrip(
       Pickler.derived[MyCaseClass],
       MyCaseClass(CustomError("customErrMsg2"), "msg19"),
       """{"fieldA":{"kind":"CustomError","msg":"customErrMsg2"},"fieldB":"msg19"}"""
     )
-    codec.encode(MyCaseClass(ErrorNotFound, "")) shouldBe """{"fieldA":{"kind":"ErrorNotFound"},"fieldB":""}"""
+    roundTrip(Pickler.derived[MyCaseClass], MyCaseClass(ErrorNotFound, ""), """{"fieldA":{"kind":"ErrorNotFound"},"fieldB":""}""")
   }
 
   it should "accept the discriminator anywhere in the object" in {
@@ -188,10 +258,12 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     roundTrip(Pickler.derived[StatusResponse], StatusResponse(StatusInternalError), """{"status":{"$type":"status_internal_error"}}""")
   }
 
-  it should "encode a leaf on its own with its discriminator" in {
+  it should "encode a leaf on its own with its discriminator, and document it" in {
     // `alwaysEmitDiscriminator`: a member of a sealed hierarchy carries its tag whenever it is written, not only
     // through the parent, so that the two encodings agree.
     roundTrip(Pickler.derived[StatusBadRequest], StatusBadRequest(7), """{"$type":"StatusBadRequest","bF":7}""")
+    Pickler.derived[StatusBadRequest].schema.schemaType.asInstanceOf[SProduct[StatusBadRequest]].fields.map(_.name.encodedName) shouldBe
+      List("bF", "$type")
     Pickler.derived[StatusBadRequest].toCodec.decode("""{"bF":7}""") shouldBe Value(StatusBadRequest(7))
   }
 
@@ -203,7 +275,7 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     roundTrip(Pickler.derived[Response], Response(ColorEnum.Pink, "pink!!"), """{"color":"Pink","description":"pink!!"}""")
     roundTrip(Pickler.derived[RichColorResponse], RichColorResponse(RichColorEnum.Cyan), """{"color":"Cyan"}""")
     // no alphabetical reordering of cases
-    Pickler.derived[NotAlphabetical].toCodec.encode(NotAlphabetical.Xyz) shouldBe "\"Xyz\""
+    roundTrip(Pickler.derived[NotAlphabetical], NotAlphabetical.Xyz, "\"Xyz\"")
   }
 
   it should "encode a Scala 3 enum with case-class cases as discriminated objects" in {
@@ -248,6 +320,41 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     )
   }
 
+  it should "initialise `derives` picklers of types referring to each other, whichever is accessed first" in {
+    DeadlockTimeout {
+      val ping = summon[Pickler[Ping]]
+      roundTrip(ping, Ping(Some(Pong(List(Ping(None))))), """{"pong":{"pings":[{}]}}""")
+      SchemaJsonAgreement.mismatches(ping.schema, ujson.read("""{"pong":{"pings":[{}]}}""")) shouldBe Nil
+      roundTrip(summon[Pickler[Pong]], Pong(List(Ping(None))), """{"pings":[{}]}""")
+      val tock = summon[Pickler[Tock]]
+      roundTrip(tock, Tock(List(Tick(Some(Tock(Nil))))), """{"ticks":[{"tock":{"ticks":[]}}]}""")
+      SchemaJsonAgreement.mismatches(tock.schema, ujson.read("""{"ticks":[{"tock":{"ticks":[]}}]}""")) shouldBe Nil
+      roundTrip(summon[Pickler[Tick]], Tick(None), """{}""")
+    }
+  }
+
+  it should "initialise local `Pickler.derived` givens of types referring to each other" in {
+    DeadlockTimeout {
+      given a: Pickler[MutualA] = Pickler.derived
+      given b: Pickler[MutualB] = Pickler.derived
+      roundTrip(a, MutualA(Some(MutualB(None, 2)), 1), """{"b":{"id":2},"id":1}""")
+      roundTrip(b, MutualB(Some(MutualA(None, 1)), 2), """{"a":{"id":1},"id":2}""")
+    }
+  }
+
+  it should "use a hand-written given Pickler for a type referring back to the derived type" in {
+    roundTrip(Pickler.derived[Order], Order(1, CustomerRef(7, Nil)), """{"id":1,"customer":7}""")
+  }
+
+  it should "use a given Pickler for a polymorphically recursive type nested in a derived given" in {
+    roundTrip(Pickler.derived[PolyHolder], PolyHolder(PolyBox(PolyRec(1, None))), """{"box":{"rec":1}}""")
+  }
+
+  it should "derive mutually recursive types with a generic inline given calling Pickler.derived" in {
+    import InlineGivenFixtures.given
+    roundTrip(summon[Pickler[MutualA]], MutualA(Some(MutualB(None, 2)), 1), """{"b":{"id":2},"id":1}""")
+  }
+
   behavior of "codec derivation for non-structural roots"
 
   it should "derive codecs for primitives, Options, collections and Maps at the root" in {
@@ -277,15 +384,59 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     valueSchema.schemaType.asInstanceOf[SProduct[SimpleTestResult]].fields.map(_.name.encodedName) shouldBe List("MSG")
   }
 
-  it should "still derive structurally when only generic.auto is in scope (the re-entrancy guard)" in {
-    // With `auto.*` imported, `summon[Pickler[InnerClass]]` inside the macro has a candidate: our own macro. It must
-    // abort quietly so that the search fails and the type is derived structurally -- not loop, not error.
+  it should "derive structurally even when a Schema for the class is in scope" in {
+    // A bare Schema is not an override (a Pickler is); a bare JsonValueCodec for a nested class is refused (below).
+    given givenSchemaForCc: Schema[FlatClass] = Schema.string[FlatClass]
+    Pickler.derived[FlatClass].toCodec.encode(FlatClass(1, "a")) shouldBe """{"fieldA":1,"fieldB":"a"}"""
+    Pickler.derived[FlatClass].schema.schemaType shouldBe a[SProduct[?]]
+  }
+
+  it should "ignore a given Pickler for a subtype of a sealed hierarchy being derived" in {
+    // it would write its own discriminator value, which the parent cannot read
+    given Pickler[StatusBadRequest] = Pickler.derived[StatusBadRequest](using PicklerConfiguration.default.withFullDiscriminatorValues)
+    roundTrip(Pickler.derived[StatusResponse], StatusResponse(StatusBadRequest(1)), """{"status":{"$type":"StatusBadRequest","bF":1}}""")
+    // also when the parent is not part of the derivation
+    roundTrip(Pickler.derived[LeafOnly], LeafOnly(StatusBadRequest(1)), """{"leaf":{"$type":"StatusBadRequest","bF":1}}""")
+  }
+
+  it should "mention the ignored Pickler when a subtype of a sealed hierarchy cannot be derived" in {
+    scala.compiletime.testing
+      .typeCheckErrors("""
+      given Pickler[NonCaseLeaf] = ???
+      Pickler.derived[NonCaseLeafHolder]
+    """)
+      .map(_.message)
+      .mkString should include("a Pickler for a subtype of a sealed hierarchy is not used")
+  }
+
+  it should "still derive structurally when only generic.auto is in scope" in {
+    // With `auto.*` imported, `summon[Pickler[InnerClass]]` inside the macro has a candidate: our own macro. It is
+    // ignored, so that the type is derived structurally -- not loop, not error.
     import sttp.tapir.json.pickler.generic.auto.*
     val pickler = summon[Pickler[TopClass]]
     pickler.toCodec.encode(TopClass("a", InnerClass(1))) shouldBe """{"fieldA":"a","fieldB":{"fieldA11":1}}"""
 
     // and the same with a recursive type, where a nested derivation would never terminate
     summon[Pickler[Tree]].toCodec.encode(Tree(1, List(Tree(2, Nil)))) shouldBe """{"value":1,"children":[{"value":2,"children":[]}]}"""
+  }
+
+  it should "use a given Pickler whose own dependency comes from generic.auto" in {
+    import sttp.tapir.json.pickler.generic.auto.*
+    given [T](using p: Pickler[T]): Pickler[Boxed[T]] = Pickler.fromSchemaAndCodec(p.schema.as[Boxed[T]], unboxed(p.codec))
+    summon[Pickler[BoxedHolder]].toCodec.encode(BoxedHolder(Boxed(InnerClass(1)))) shouldBe """{"boxed":{"fieldA11":1}}"""
+  }
+
+  it should "report every nested case class that has a given JsonValueCodec but no Pickler" in {
+    val errors = scala.compiletime.testing
+      .typeCheckErrors("""
+      given JsonValueCodec[FlatClass] = null
+      given JsonValueCodec[InnerClass] = null
+      Pickler.derived[TwoCodecs]
+    """)
+      .map(_.message)
+      .mkString
+    errors should include("Found a JsonValueCodec[sttp.tapir.json.pickler.CodecFixtures.FlatClass]")
+    errors should include("Found a JsonValueCodec[sttp.tapir.json.pickler.CodecFixtures.InnerClass]")
   }
 
   it should "refuse a given JsonValueCodec for a nested case class when no Pickler accompanies it" in {
@@ -490,15 +641,60 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
   }
 
   it should "explain a name function that cannot be evaluated at compile time" in {
-    // `.reverse` goes through the `StringOps` implicit conversion, which Hearth's evaluator cannot interpret.
-    scala.compiletime.testing
+    // `ConfigFixtures` is compiled in the same run, so it cannot be loaded at compile time.
+    val errors = scala.compiletime.testing
       .typeCheckErrors("""
-      given reversing: PicklerConfiguration = PicklerConfiguration.default.withToEncodedName(_.reverse)
+      given suffixed: PicklerConfiguration = PicklerConfiguration.default.withToEncodedName(_.concat(ConfigFixtures.suffix))
       Pickler.derived[FlatClass]
     """)
       .map(_.message)
-      .mkString should include("`toEncodedName` could not be evaluated at compile time")
+      .mkString
+    errors should include("`toEncodedName` could not be evaluated at compile time")
+    errors should include("values and methods defined in the same module cannot be used")
   }
+
+  it should "apply name functions using StringOps and string concatenation" in {
+    def check(pickler: Pickler[FlatClass], expectedJson: String, expectedNames: List[String]): Unit = {
+      roundTrip(pickler, FlatClass(1, "x"), expectedJson)
+      val _ = pickler.schema.schemaType.asInstanceOf[SProduct[FlatClass]].fields.map(_.name.encodedName) shouldBe expectedNames
+    }
+    check(
+      Pickler.derived[FlatClass](using PicklerConfiguration.default.withToEncodedName(_.reverse)),
+      """{"Adleif":1,"Bdleif":"x"}""",
+      List("Adleif", "Bdleif")
+    )
+    check(
+      Pickler.derived[FlatClass](using PicklerConfiguration.default.withToEncodedName(n => n + "_")),
+      """{"fieldA_":1,"fieldB_":"x"}""",
+      List("fieldA_", "fieldB_")
+    )
+  }
+
+  it should "use a configuration defined as an inline given in an object compiled in the same run" in {
+    import ConfigFixtures.inlineSnakeCase
+    Pickler.derived[TopClass].toCodec.encode(TopClass("a", InnerClass(1))) shouldBe """{"field_a":"a","field_b":{"field_a11":1}}"""
+  }
+
+  it should "point at inline given when a configuration in an object compiled in the same run cannot be evaluated" in {
+    scala.compiletime.testing
+      .typeCheckErrors("""
+      import ConfigFixtures.nonInlineSnakeCase
+      Pickler.derived[FlatClass]
+    """)
+      .map(_.message)
+      .mkString should include("Define it as an `inline given`")
+  }
+}
+
+object InlineGivenFixtures {
+  inline given derivedPickler[T]: Pickler[T] = Pickler.derived[T]
+}
+
+object ConfigFixtures {
+  inline given inlineSnakeCase: PicklerConfiguration = PicklerConfiguration.default.withSnakeCaseMemberNames
+  // Its definition's tree is not kept by the compiler, so derivations in this compilation run cannot evaluate it.
+  given nonInlineSnakeCase: PicklerConfiguration = PicklerConfiguration.default.withSnakeCaseMemberNames
+  val suffix: String = "_"
 }
 
 object CodecFixtures {
@@ -513,13 +709,16 @@ object CodecFixtures {
   case class NestedClassWithOption(innerField: Option[FlatClassWithOption])
   case class FlatClassWithList(fieldA: String, fieldB: List[Int])
   case class NestedClassWithList(innerField: List[FlatClassWithList])
+  case class FlatClassWithArray(fieldA: String, fieldB: Array[Int])
+  case class NestedClassWithArray(innerField: Array[FlatClassWithArray])
+  case class Book(author: String, title: String) derives Pickler
+  case class BookShelf(books: List[Book]) derives Pickler
   case class SimpleTestResult(msg: String)
   case class ClassWithMap(field: Map[String, SimpleTestResult])
   case class UserId(value: UUID) extends AnyVal
   case class UserName(name: String) extends AnyVal
   case class ClassWithValues(id: UserId, name: UserName, age: Int)
   case class ClassWithScalaDefault(fieldA: String = "field-a-default", fieldB: String)
-  case class ClassWithDefault(@default("field-a-default") fieldA: String, fieldB: String)
 
   sealed trait ErrorCode
   case object ErrorNotFound extends ErrorCode
@@ -539,6 +738,11 @@ object CodecFixtures {
     def code = 500
   }
   case class StatusResponse(status: Status)
+  case class LeafOnly(leaf: StatusBadRequest)
+
+  sealed trait WithNonCaseLeaf
+  final class NonCaseLeaf(val y: Int) extends WithNonCaseLeaf
+  case class NonCaseLeafHolder(leaf: NonCaseLeaf)
 
   sealed trait SealedVariant
   case object VariantA extends SealedVariant
@@ -572,6 +776,20 @@ object CodecFixtures {
   case class Hamster(name: String) extends Rodent
   case class Dog(name: String) extends Animal
 
+  // Each pair is accessed first through a different side.
+  case class Ping(pong: Option[Pong]) derives Pickler
+  case class Pong(pings: List[Ping]) derives Pickler
+  case class Tick(tock: Option[Tock]) derives Pickler
+  case class Tock(ticks: List[Tick]) derives Pickler
+
+  case class DerivedBox[A](a: A) derives Pickler
+
+  case class PrivateConstructor private (a: Int)
+  object PrivateConstructor {
+    def of(a: Int): PrivateConstructor = PrivateConstructor(a)
+    given Pickler[PrivateConstructor] = Pickler.derived
+  }
+
   case class Tree(value: Int, children: List[Tree])
   case class MutualA(b: Option[MutualB], id: Int)
   case class MutualB(a: Option[MutualA], id: Int)
@@ -584,4 +802,38 @@ object CodecFixtures {
   type Statuses = List[Status]
   case class WithAliases(a: Id, b: UUID, statuses: Statuses, status: Status)
   case class Boxed[T](value: T)
+  case class BoxedHolder(boxed: Boxed[InnerClass])
+  case class TwoCodecs(a: FlatClass, b: InnerClass)
+
+  case class Order(id: Int, customer: CustomerRef) derives Pickler
+  case class CustomerRef(id: Int, orders: List[Order])
+  object CustomerRef {
+    given Pickler[CustomerRef] = Pickler.fromSchemaAndCodec(Schema.schemaForInt.as[CustomerRef], idOnly)
+    private val idOnly: JsonValueCodec[CustomerRef] = new JsonValueCodec[CustomerRef] {
+      private val int = Pickler.derived[Int].codec
+      def nullValue: CustomerRef = null
+      def decodeValue(in: JsonReader, default: CustomerRef): CustomerRef = CustomerRef(int.decodeValue(in, 0), Nil)
+      def encodeValue(x: CustomerRef, out: JsonWriter): Unit = int.encodeValue(x.id, out)
+    }
+  }
+
+  case class PolyRec[A](a: A, next: Option[PolyRec[List[A]]])
+  object PolyRec {
+    given Pickler[PolyRec[Int]] = Pickler.fromSchemaAndCodec(Schema.schemaForInt.as[PolyRec[Int]], intOnly)
+    private val intOnly: JsonValueCodec[PolyRec[Int]] = new JsonValueCodec[PolyRec[Int]] {
+      private val int = Pickler.derived[Int].codec
+      def nullValue: PolyRec[Int] = null
+      def decodeValue(in: JsonReader, default: PolyRec[Int]): PolyRec[Int] = PolyRec(int.decodeValue(in, 0), None)
+      def encodeValue(x: PolyRec[Int], out: JsonWriter): Unit = int.encodeValue(x.a, out)
+    }
+  }
+  case class PolyBox(rec: PolyRec[Int]) derives Pickler
+  case class PolyHolder(box: PolyBox)
+
+  /** Writes the boxed value only. */
+  def unboxed[T](codec: JsonValueCodec[T]): JsonValueCodec[Boxed[T]] = new JsonValueCodec[Boxed[T]] {
+    def nullValue: Boxed[T] = null
+    def decodeValue(in: JsonReader, default: Boxed[T]): Boxed[T] = Boxed(codec.decodeValue(in, codec.nullValue))
+    def encodeValue(x: Boxed[T], out: JsonWriter): Unit = codec.encodeValue(x.value, out)
+  }
 }

@@ -4,6 +4,8 @@ import com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec
 import com.github.plokhotnyuk.jsoniter_scala.macros.{CodecMakerConfig, JsonCodecMaker}
 import hearth.MacroCommons
 import hearth.fp.effect.*
+import hearth.fp.instances.*
+import hearth.fp.syntax.*
 import hearth.std.*
 import sttp.tapir.json.pickler.PicklerConfiguration
 import sttp.tapir.json.pickler.internal.runtime.{CodecCombinators, LeafCodecs}
@@ -38,6 +40,7 @@ import sttp.tapir.json.pickler.internal.runtime.{CodecCombinators, LeafCodecs}
   *   - `alwaysEmitDiscriminator(true)` on case classes: a leaf written on its own carries its discriminator, so that a member of a sealed
   *     hierarchy is encoded the same way whether it is written through the parent or through its own pickler. It is also what makes
   *     per-leaf codecs composable into the hierarchy codec: jsoniter delegates to the leaf's implicit and the leaf writes the tag itself.
+  *     The leaf's schema documents the tag to match (`SchemaDerivation.deriveCaseClassSchema`).
   *   - `discriminatorFieldName(None)` on a hierarchy whose leaves are all singletons: such hierarchies are encoded as bare strings.
   *
   * ==`Either`==
@@ -47,9 +50,9 @@ import sttp.tapir.json.pickler.internal.runtime.{CodecCombinators, LeafCodecs}
   *
   * ==What is deliberately not supported==
   * tapir's `@default` annotation does not drive decoding: jsoniter fills a missing field only from a Scala default parameter and has no
-  * hook for anything else. Scala default parameters *are* honoured.
+  * hook for anything else. Scala default parameters *are* honoured; the schema half documents them, and rejects a `@default` without one.
   */
-trait CodecDerivation {
+private[pickler] trait CodecDerivation {
   this: MacroCommons & StdExtensions & TypeShape & AnnotationSupport & NameSupport & PlatformSupport & ImplicitPicklerSupport =>
 
   private[compiletime] object CTypes {
@@ -64,8 +67,8 @@ trait CodecDerivation {
     lazy val JBigIntegerT: Type[java.math.BigInteger] = Type.of[java.math.BigInteger]
   }
 
-  /** References to the sibling vals of the generated block, by the `typeKey` of the type they are a codec for. */
-  private type CodecRefs = String => Option[UntypedExpr]
+  /** References to the sibling vals of the generated block, by the type they are a codec for. */
+  private type CodecRefs = TypeMap[UntypedExpr]
 
   /** One `implicit lazy val` of type `JsonValueCodec[tpe]` the generated code will contain: a `JsonCodecMaker.make` call, a hand-written
     * leaf codec from [[LeafCodecs]], a user pickler's codec, or a [[CodecCombinators]] call over sibling vals (hence the right-hand side is
@@ -84,28 +87,29 @@ trait CodecDerivation {
     Log.namedScope(s"deriveCodec[${Type[A].prettyPrint}]") {
       implicit val CodecA: Type[JsonValueCodec[A]] = CTypes.CodecOf[A]
       val rootShape = classify[A]
+      val state: Walk = MLocal.unsafeSharedParallel((TypeMap.empty[Unit].updated[A](()), Vector.empty[CodecVal]))
       for {
         // The root is subject to the same rule as nested types: `make[A]` never looks its own type up, so a bare
         // `given JsonValueCodec[A]` would be silently ignored while the user expects it to be honoured.
         _ <- rejectBareCodec[A](rootShape)
-        units <- walkChildren(childrenOf(rootShape), env, Set(typeKey[A]), Vector.empty).map(_._2.toList)
         // The root gets an implicit too. `make[A]` itself never looks its own type up (jsoniter pre-seeds the root as
         // "no implicit"), but a *nested* `make[Leaf]` whose field refers back to `A` must find it: otherwise jsoniter
         // would inline `A` there, under the leaf's configuration -- whose leaf-name mapper knows only that one leaf.
-        rootUnits <- codecValFor[A](rootShape, env, isRoot = true).map {
-          case Nil   => List(CodecVal.const(Type[A].as_??, makeExpr[A](baseConfig(env.config)).asUntyped))
-          case units => units
-        }
+        (rootUnits, _) <- codecValFor[A](rootShape, env, isRoot = true)
+          .map {
+            case Nil   => List(CodecVal.const(Type[A].as_??, makeExpr[A](baseConfig(env.config)).asUntyped))
+            case units => units
+          }
+          .parTuple(walkChildren(childrenOf(rootShape), env, state))
+        units <- state.get.map(_._2.toList)
         _ <- Log.info(s"Emitting ${units.size} nested codec(s): ${units.map(_.tpe.Underlying.plainPrint).mkString(", ")}")
       } yield {
         // The last unit is the root's own codec, whatever else its shape needed emitted before it.
         val all = units ++ rootUnits
-        val keys = all.map { unit => import unit.tpe.Underlying as U; typeKey[U] }
-        def refsByType(refs: List[UntypedExpr]): CodecRefs = key =>
-          keys.indexOf(key) match {
-            case -1 => None
-            case i  => Some(refs(i))
-          }
+        def refsByType(refs: List[UntypedExpr]): CodecRefs = all.zip(refs).foldLeft(TypeMap.empty[UntypedExpr]) { case (m, (unit, ref)) =>
+          import unit.tpe.Underlying as U
+          m.updated[U](ref)
+        }
         val vals = all.zipWithIndex.map { case (unit, i) =>
           import unit.tpe.Underlying as U
           implicit val CodecU: Type[JsonValueCodec[U]] = CTypes.CodecOf[U]
@@ -125,32 +129,33 @@ trait CodecDerivation {
   // Type graph walk
   // -----------------------------------------------------------------------------------------------------------------
 
-  /** The state threaded through the walk over every type reachable from the root (dependencies first): the types already visited, and the
-    * vals emitted so far.
+  /** The state of the walk over every type reachable from the root (dependencies first): the types already visited, and the vals emitted so
+    * far. Shared between parallel branches rather than forked, so that a branch sees what the earlier ones visited, as in a sequential
+    * walk; the branches are parallel only so that their errors are aggregated.
     */
-  private type Walk = (Set[String], Vector[CodecVal])
+  private type Walk = MLocal[(TypeMap[Unit], Vector[CodecVal])]
 
   private def makeUnit[A: Type](config: Expr[CodecMakerConfig]): CodecVal = CodecVal.const(Type[A].as_??, makeExpr[A](config).asUntyped)
 
   /** The vals `A` contributes to the block given its shape (usually one, for `A` itself; empty for the shapes jsoniter derives on its own).
     * Shared by the root and the nested walk; for the root, the last val must be `A`'s own codec.
+    *
+    * Unsupported shapes contribute nothing: the schema half, which always runs alongside, reports them.
     */
-  private def codecValFor[A: Type](shape: Shape[A], env: DerivationEnv, isRoot: Boolean): MIO[List[CodecVal]] = shape match {
-    case Shape.JavaBigDecimal()       => MIO.pure(List(javaBigDecimalVal[A]))
-    case Shape.JavaBigInteger()       => MIO.pure(List(javaBigIntegerVal[A]))
-    case Shape.Product(_, params)     => productConfig[A](params, env).map(cfg => List(makeUnit[A](cfg)))
-    case Shape.Enumeration(_, leaves) => hierarchyConfig[A](leaves, asEnumeration = true, env).map(cfg => List(makeUnit[A](cfg)))
-    case Shape.Coproduct(_, leaves)   => hierarchyConfig[A](leaves, asEnumeration = false, env).map(cfg => List(makeUnit[A](cfg)))
-    case Shape.EitherOf(l, r)         => MIO.pure(List(eitherUnit[A](l, r, env.config)))
-    case Shape.NestedOption(i, e)     => MIO.pure(nestedOptionUnits[A](i, e, env.config, isRoot))
-    case Shape.Tuple()                => fail(PicklerDerivationError.TupleNotSupported(Type[A].plainPrint))
-    case Shape.NonStringMap(key, _)   => fail(PicklerDerivationError.NonStringMapKey(key.Underlying.plainPrint))
-    case _                            => MIO.pure(Nil)
-  }
+  private def codecValFor[A: Type](shape: Shape[A], env: DerivationEnv, isRoot: Boolean): MIO[List[CodecVal]] =
+    shape match {
+      case Shape.JavaBigDecimal()       => MIO.pure(List(javaBigDecimalVal[A]))
+      case Shape.JavaBigInteger()       => MIO.pure(List(javaBigIntegerVal[A]))
+      case Shape.RfcDateTime()          => MIO.pure(List(rfcDateTimeVal[A]))
+      case Shape.Product(_, params)     => productConfig[A](params, env).map(cfg => List(makeUnit[A](cfg)))
+      case Shape.Enumeration(_, leaves) => hierarchyConfig[A](leaves, asEnumeration = true, env).map(cfg => List(makeUnit[A](cfg)))
+      case Shape.Coproduct(_, leaves)   => hierarchyConfig[A](leaves, asEnumeration = false, env).map(cfg => List(makeUnit[A](cfg)))
+      case Shape.EitherOf(l, r)         => MIO.pure(List(eitherUnit[A](l, r, env.config)))
+      case Shape.NestedOption(i, e)     => MIO.pure(nestedOptionUnits[A](i, e, env.config, isRoot))
+      case _                            => MIO.pure(Nil)
+    }
 
-  private def fail[T](error: PicklerDerivationError): MIO[T] = Log.error(error.message) >> MIO.fail(error)
-
-  // Hand-written codecs from `LeafCodecs`, for leaf types tapir has a `Schema` for but `JsonCodecMaker` cannot derive.
+  // Hand-written codecs from `LeafCodecs`, for leaf types tapir has a `Schema` for but `JsonCodecMaker` cannot derive, or derives differently.
 
   private def javaBigDecimalVal[A: Type]: CodecVal = {
     implicit val JBigDecimalT: Type[java.math.BigDecimal] = CTypes.JBigDecimalT
@@ -164,12 +169,23 @@ trait CodecDerivation {
     CodecVal.const(Type[A].as_??, Expr.quote(LeafCodecs.javaBigInteger).asUntyped)
   }
 
+  private def rfcDateTimeVal[A: Type]: CodecVal = {
+    implicit val OffsetDateTimeT: Type[java.time.OffsetDateTime] = ShapeTypes.OffsetDateTimeT
+    implicit val ZonedDateTimeT: Type[java.time.ZonedDateTime] = ShapeTypes.ZonedDateTimeT
+    implicit val CodecODT: Type[JsonValueCodec[java.time.OffsetDateTime]] = CTypes.CodecOf[java.time.OffsetDateTime]
+    implicit val CodecZDT: Type[JsonValueCodec[java.time.ZonedDateTime]] = CTypes.CodecOf[java.time.ZonedDateTime]
+    val codec =
+      if (Type[A] =:= OffsetDateTimeT) Expr.quote(LeafCodecs.offsetDateTime).asUntyped
+      else Expr.quote(LeafCodecs.zonedDateTime).asUntyped
+    CodecVal.const(Type[A].as_??, codec)
+  }
+
   /** The codec of a sibling type: its val in the block when it has one, otherwise an inline `make` under the base config (primitives,
     * collections -- anything jsoniter derives on its own and we emit no val for).
     */
   private def refOrMake[S: Type](refs: CodecRefs, config: PicklerConfiguration): Expr[JsonValueCodec[S]] = {
     implicit val CodecS: Type[JsonValueCodec[S]] = CTypes.CodecOf[S]
-    refs(typeKey[S]).map(_.asTyped[JsonValueCodec[S]]).getOrElse(makeExpr[S](baseConfig(config)))
+    refs.get[S].map(_.asTyped[JsonValueCodec[S]]).getOrElse(makeExpr[S](baseConfig(config)))
   }
 
   private def eitherUnit[A: Type](left: ??, right: ??, config: PicklerConfiguration): CodecVal = {
@@ -222,21 +238,24 @@ trait CodecDerivation {
     * A user-supplied `Pickler[A]` short-circuits the visit: its `codec` becomes the implicit for `A`, and nothing beneath `A` is looked at
     * -- whatever that pickler does for its own fields is its business.
     */
-  private def walk[A: Type](env: DerivationEnv, visited: Set[String], acc: Vector[CodecVal]): MIO[Walk] = {
-    val key = typeKey[A]
-    if (visited.contains(key)) MIO.pure((visited, acc))
-    else
-      userPickler[A](env).flatMap {
-        case Some(pickler) =>
-          implicit val CodecA: Type[JsonValueCodec[A]] = CTypes.CodecOf[A]
-          MIO.pure((visited + key, acc :+ CodecVal.const(Type[A].as_??, Expr.quote(Expr.splice(pickler).codec).asUntyped)))
-        case None =>
-          val shape = classify[A]
-          rejectBareCodec[A](shape) >> walkChildren(childrenOf(shape), env, visited + key, acc).flatMap { case (v, a) =>
-            codecValFor[A](shape, env, isRoot = false).map(units => (v, a ++ units))
-          }
-      }
-  }
+  private def walk[A: Type](env: DerivationEnv, state: Walk): MIO[Unit] =
+    state.get.flatMap { case (visited, acc) =>
+      if (visited.contains[A]) MIO.void
+      else
+        state.set((visited.updated[A](()), acc)) >> userPickler[A](env).flatMap {
+          case Some(pickler) =>
+            implicit val CodecA: Type[JsonValueCodec[A]] = CTypes.CodecOf[A]
+            emit(state, List(CodecVal.const(Type[A].as_??, Expr.quote(Expr.splice(pickler).codec).asUntyped)))
+          case None =>
+            val shape = classify[A]
+            rejectBareCodec[A](shape) >> walkChildren(childrenOf(shape), env, state)
+              .parTuple(codecValFor[A](shape, env, isRoot = false))
+              .flatMap { case (_, units) => emit(state, units) }
+        }
+    }
+
+  private def emit(state: Walk, units: List[CodecVal]): MIO[Unit] =
+    state.get.flatMap { case (visited, acc) => state.set((visited, acc ++ units)) }
 
   /** A `given JsonValueCodec[A]` with no `given Pickler[A]`, for a structural `A`, is refused.
     *
@@ -250,19 +269,17 @@ trait CodecDerivation {
     case _: Shape.Product[?] | _: Shape.Enumeration[?] | _: Shape.Coproduct[?] =>
       implicit val CodecA: Type[JsonValueCodec[A]] = CTypes.CodecOf[A]
       Expr.summonImplicit[JsonValueCodec[A]].toOption match {
-        case Some(codec) => fail(PicklerDerivationError.CodecWithoutPickler(Type[A].plainPrint, codec.plainPrint))
+        case Some(codec) => fail(PicklerDerivationError.codecWithoutPickler(Type[A].plainPrint, codec.plainPrint))
         case None        => MIO.pure(())
       }
     case _ => MIO.pure(())
   }
 
-  private def walkChildren(children: List[??], env: DerivationEnv, visited: Set[String], acc: Vector[CodecVal]): MIO[Walk] =
-    children.foldLeft(MIO.pure((visited, acc))) { (walkSoFar, child) =>
-      walkSoFar.flatMap { case (v, a) =>
-        import child.Underlying as Child
-        walk[Child](env, v, a)
-      }
-    }
+  private def walkChildren(children: List[??], env: DerivationEnv, state: Walk): MIO[Unit] =
+    children.parTraverse { child =>
+      import child.Underlying as Child
+      walk[Child](env, state)
+    }.void
 
   // -----------------------------------------------------------------------------------------------------------------
   // Per-type configuration
@@ -293,36 +310,31 @@ trait CodecDerivation {
     implicit val StringPF: Type[PartialFunction[String, String]] = CTypes.StringPF
     implicit val StringFn: Type[String => String] = CTypes.StringFn
 
-    val renames: Either[PicklerDerivationError, List[(String, String)]] =
-      params.foldRight[Either[PicklerDerivationError, List[(String, String)]]](Right(Nil)) { case ((name, param), acc) =>
-        for {
-          tail <- acc
-          encoded <- encodedFieldName[A](param, name, config)
-        } yield if (encoded == name) tail else (name -> encoded) :: tail
-      }
+    val renames: MIO[List[(String, String)]] =
+      params
+        .parTraverse { case (name, param) => encodedFieldName[A](param, name, config).fold(fail, MIO.pure).map(name -> _) }
+        .map(_.filter { case (name, encoded) => encoded != name })
 
-    (for { pairs <- renames; ownTag <- discriminatorValue[A](env) } yield (pairs, ownTag)) match {
-      case Left(error)            => fail(error)
-      case Right((pairs, ownTag)) =>
-        // `alwaysEmitDiscriminator` needs a discriminator field name; jsoniter only acts on it when `A` has a sealed
-        // parent, so setting both unconditionally is safe. The leaf mapper covers `A` itself, which is all a
-        // stand-alone leaf codec can ever be asked about.
-        val discriminator = Expr(Option(config.discriminator))
-        val leafMapper = stringFunction(List(jsoniterLeafName[A] -> ownTag))
-        val withoutFields = Expr.quote {
-          Expr
-            .splice(baseConfig(config))
-            .withDiscriminatorFieldName(Expr.splice(discriminator))
-            .withAdtLeafClassNameMapper(Expr.splice(leafMapper))
-            .withAlwaysEmitDiscriminator(true)
+    renames.parTuple(discriminatorValue[A](env).fold(fail, MIO.pure)).flatMap { case (pairs, ownTag) =>
+      // `alwaysEmitDiscriminator` needs a discriminator field name; jsoniter only acts on it when `A` has a sealed
+      // parent, so setting both unconditionally is safe. The leaf mapper covers `A` itself, which is all a
+      // stand-alone leaf codec can ever be asked about.
+      val discriminator = Expr(Option(config.discriminator))
+      val leafMapper = stringFunction(List(jsoniterLeafName[A] -> ownTag))
+      val withoutFields = Expr.quote {
+        Expr
+          .splice(baseConfig(config))
+          .withDiscriminatorFieldName(Expr.splice(discriminator))
+          .withAdtLeafClassNameMapper(Expr.splice(leafMapper))
+          .withAlwaysEmitDiscriminator(true)
+      }
+      val result =
+        if (pairs.isEmpty) withoutFields
+        else {
+          val fieldMapper = stringPartialFunction(pairs)
+          Expr.quote(Expr.splice(withoutFields).withFieldNameMapper(Expr.splice(fieldMapper)))
         }
-        val result =
-          if (pairs.isEmpty) withoutFields
-          else {
-            val fieldMapper = stringPartialFunction(pairs)
-            Expr.quote(Expr.splice(withoutFields).withFieldNameMapper(Expr.splice(fieldMapper)))
-          }
-        Log.info(s"${Type[A].prettyPrint}: field renames ${pairs.mkString("{", ", ", "}")}") >> MIO.pure(result)
+      Log.info(s"${Type[A].prettyPrint}: field renames ${pairs.mkString("{", ", ", "}")}") >> MIO.pure(result)
     }
   }
 
@@ -342,29 +354,27 @@ trait CodecDerivation {
 
     // Enumeration values are the cases' simple names, not discriminator values (`NameSupport.enumerationValue`);
     // `SchemaDerivation.deriveStringEnumSchema` documents the same literals.
-    val values: Either[PicklerDerivationError, List[String]] =
-      if (asEnumeration) Right(leaves.map { case (_, leaf) => import leaf.Underlying as Leaf; enumerationValue[Leaf] })
-      else discriminatorValues(leaves, env)
+    val values: MIO[List[String]] =
+      (if (asEnumeration) MIO.pure(leaves.map { case (_, leaf) => import leaf.Underlying as Leaf; enumerationValue[Leaf] })
+       else discriminatorValues(leaves, env)).flatMap(distinctLeafValues[A](leaves, _).fold(fail, MIO.pure))
     val jsoniterNames = leaves.map { case (_, leaf) => import leaf.Underlying as Leaf; jsoniterLeafName[Leaf] }
 
-    if (leaves.isEmpty) fail(PicklerDerivationError.NoChildrenInSealedTrait(Type[A].plainPrint))
+    if (leaves.isEmpty) fail(PicklerDerivationError.noChildrenInSealedTrait(Type[A].plainPrint))
     else
-      values match {
-        case Left(error)   => fail(error)
-        case Right(values) =>
-          val mapping = jsoniterNames.zip(values)
-          val discriminator = Expr(if (asEnumeration) Option.empty[String] else Some(config.discriminator))
-          val leafMapper = stringFunction(mapping)
-          val result = Expr.quote {
-            Expr
-              .splice(baseConfig(config))
-              .withDiscriminatorFieldName(Expr.splice(discriminator))
-              .withAdtLeafClassNameMapper(Expr.splice(leafMapper))
-          }
-          Log.info(
-            s"${Type[A].prettyPrint}: ${if (asEnumeration) "string enum" else s"discriminated by '${config.discriminator}'"}, " +
-              s"leaves ${mapping.mkString("{", ", ", "}")}"
-          ) >> MIO.pure(result)
+      values.flatMap { values =>
+        val mapping = jsoniterNames.zip(values)
+        val discriminator = Expr(if (asEnumeration) Option.empty[String] else Some(config.discriminator))
+        val leafMapper = stringFunction(mapping)
+        val result = Expr.quote {
+          Expr
+            .splice(baseConfig(config))
+            .withDiscriminatorFieldName(Expr.splice(discriminator))
+            .withAdtLeafClassNameMapper(Expr.splice(leafMapper))
+        }
+        Log.info(
+          s"${Type[A].prettyPrint}: ${if (asEnumeration) "string enum" else s"discriminated by '${config.discriminator}'"}, " +
+            s"leaves ${mapping.mkString("{", ", ", "}")}"
+        ) >> MIO.pure(result)
       }
   }
 }

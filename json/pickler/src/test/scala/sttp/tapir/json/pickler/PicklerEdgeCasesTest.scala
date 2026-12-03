@@ -5,7 +5,7 @@ import org.scalatest.matchers.should.Matchers
 import sttp.tapir.DecodeResult
 import sttp.tapir.DecodeResult.Error.JsonDecodeException
 import sttp.tapir.DecodeResult.Value
-import sttp.tapir.SchemaType.{SOption, SProduct}
+import sttp.tapir.SchemaType.{SCoproduct, SOption, SProduct}
 
 import scala.compiletime.testing.typeCheckErrors
 
@@ -105,6 +105,80 @@ class PicklerEdgeCasesTest extends AnyFlatSpec with Matchers {
     typeCheckErrors("Pickler.derived[(Int, String)]").map(_.message).mkString should include("tuples have no JSON schema")
   }
 
+  behavior of "opaque types"
+
+  it should "be rejected without a given Schema" in {
+    typeCheckErrors("Pickler.derived[WithOpaque]").map(_.message).mkString should include(
+      "Cannot derive Pickler for sttp.tapir.json.pickler.EdgeFixtures.Opaques.Email (at WithOpaque.e)"
+    )
+  }
+
+  it should "be written as the underlying type with a given Schema" in {
+    given sttp.tapir.Schema[Opaques.Email] = sttp.tapir.Schema.string
+    roundTrip(Pickler.derived[WithOpaque], WithOpaque(Opaques.Email("a")), """{"e":"a"}""")
+  }
+
+  behavior of "named tuples"
+
+  it should "be rejected, nested and at the root" in {
+    typeCheckErrors("Pickler.derived[WithNamedTuple]").map(_.message).mkString should include("Cannot derive Pickler for scala.NamedTuple")
+    typeCheckErrors("Pickler.derived[(x: Int, y: String)]").map(_.message).mkString should include(
+      "Cannot derive Pickler for scala.NamedTuple"
+    )
+  }
+
+  behavior of "derivation errors"
+
+  it should "report every unsupported field, each with its path" in {
+    val errors = typeCheckErrors("Pickler.derived[TwoUnsupported]").map(_.message).mkString
+    errors should include("java.lang.Thread (at TwoUnsupported.a)")
+    errors should include("java.lang.ThreadGroup (at TwoUnsupported.b)")
+  }
+
+  it should "name the subtype in the path" in {
+    typeCheckErrors("Pickler.derived[WithBadLeaf]").map(_.message).mkString should include("(at WithBadLeaf.BadLeaf.t)")
+  }
+
+  it should "report schema and codec errors together" in {
+    val errors = typeCheckErrors("""
+      given com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[Text] = null
+      Pickler.derived[SchemaAndCodecErrors]
+    """).map(_.message).mkString
+    errors should include("java.lang.Thread")
+    errors should include("Found a JsonValueCodec")
+  }
+
+  behavior of "local classes with the same name"
+
+  it should "be kept apart" in {
+    case class Same(@sttp.tapir.Schema.annotations.encodedName("A") a: Int)
+    type OuterSame = Same
+    val outer = Same(1)
+
+    {
+      case class Same(o: OuterSame)
+      val pickler = Pickler.derived[Same]
+      pickler.toCodec.encode(Same(outer)) shouldBe """{"o":{"A":1}}"""
+      pickler.schema.schemaType.asInstanceOf[SProduct[Same]].fields.head.schema.schemaType shouldBe a[SProduct[?]]
+    }
+  }
+
+  behavior of "leaves with the same simple name"
+
+  it should "be kept apart when their discriminator values differ" in {
+    given PicklerConfiguration = PicklerConfiguration.default.withFullDiscriminatorValues
+    val pickler = Pickler.derived[Dup]
+    pickler.schema.schemaType.asInstanceOf[SCoproduct[Dup]].subtypes should have size 2
+    pickler.schema.applyValidation(Ns2.Same("x")) shouldBe Nil
+    val codec = pickler.toCodec
+    codec.decode(codec.encode(Ns1.Same(1))) shouldBe Value(Ns1.Same(1))
+    codec.decode(codec.encode(Ns2.Same("x"))) shouldBe Value(Ns2.Same("x"))
+  }
+
+  it should "be rejected when their discriminator values clash" in {
+    typeCheckErrors("Pickler.derived[Dup]").map(_.message).mkString should include("several subtypes are written as 'Same'")
+  }
+
   behavior of "decode failures"
 
   it should "report malformed JSON as a DecodeResult.Error carrying a JsonDecodeException with jsoniter's message" in {
@@ -153,4 +227,24 @@ object EdgeFixtures {
   case class WithChar(c: Char)
   case class WithOptOpt(o: Option[Option[Int]])
   case class WithTuple(t: (Int, String))
+
+  object Opaques {
+    opaque type Email = String
+    object Email { def apply(s: String): Email = s }
+  }
+  case class WithOpaque(e: Opaques.Email)
+  case class WithNamedTuple(p: (x: Int, y: String))
+
+  case class TwoUnsupported(a: java.lang.Thread, b: java.lang.ThreadGroup)
+  sealed trait WithBadLeaf
+  case class BadLeaf(t: java.lang.Thread) extends WithBadLeaf
+  case class SchemaAndCodecErrors(a: java.lang.Thread, b: Text)
+  case class JavaOptional(a: java.util.Optional[Int])
+  case class JavaList(a: java.util.List[Int])
+  case class JavaMap(a: java.util.Map[String, Int])
+  case class OptionalOptional(a: Option[java.util.Optional[String]])
+
+  sealed trait Dup
+  object Ns1 { case class Same(a: Int) extends Dup }
+  object Ns2 { case class Same(b: String) extends Dup }
 }

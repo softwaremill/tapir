@@ -9,10 +9,10 @@ import hearth.MacroCommons
   * accepts a narrow set of tree shapes, so the trees have to be built by hand rather than with `Expr.quote` (see the notes on
   * `PlatformSupportScala3` for the shapes that were found to work).
   *
-  * Keeping these behind an interface is what leaves `CodecDerivation` platform-independent: a Scala 2 bundle would implement the same six
-  * methods against `scala.reflect.macros` (where jsoniter evaluates its config with `c.eval` and therefore accepts different shapes).
+  * They are declared here, against Hearth's abstract `MacroCommons` types, because the derivation traits are written against those; the
+  * implementation in `PlatformSupportScala3` needs `quotes.reflect`, whose concrete types the derivation traits cannot use.
   */
-trait PlatformSupport { this: MacroCommons =>
+private[pickler] trait PlatformSupport { this: MacroCommons =>
 
   /** `{ case "k1" => "v1"; case "k2" => "v2" }: PartialFunction[String, String]` — for `withFieldNameMapper`.
     *
@@ -23,16 +23,37 @@ trait PlatformSupport { this: MacroCommons =>
   /** `(x: String) => x match { case "k1" => "v1"; ...; case other => other }` — for `withAdtLeafClassNameMapper`. */
   protected def stringFunction(pairs: List[(String, String)]): Expr[String => String]
 
-  /** The name jsoniter hands to `adtLeafClassNameMapper` for this leaf: `Symbol.fullName`, module `$` stripped. */
+  /** The name jsoniter hands to `adtLeafClassNameMapper` for this leaf, e.g. `pkg.Outer.Inner` (no object `$`). */
   protected def jsoniterLeafName[A: Type]: String
 
   /** The type arguments of `A`, flattened and fully qualified the way tapir core's `SNameMacros.extractTypeArguments` does it:
     * `Foo[Bar[Baz], Qux]` gives `List("Bar", "Baz", "Qux")`. Empty for a non-applied type.
     */
-  protected def flattenedTypeArguments[A: Type]: List[String]
+  protected final def flattenedTypeArguments[A: Type]: List[String] = flattenedTypeArgumentNames[A].flatMap(_.compileTimeNames)
 
-  /** The key under which `A` is memoised throughout a derivation (codec vals, visited set, user-pickler memo, name overrides): its
-    * *dealiased* printed form, so that `type Id = UUID` and `UUID` share one entry.
+  /** As [[flattenedTypeArguments]], but a type argument that is a type parameter (of an enclosing method or class) is named at runtime. */
+  protected def flattenedTypeArgumentNames[A: Type]: List[TypeArgumentName]
+
+  /** The name(s) a type argument contributes to a flattened type name. */
+  protected sealed trait TypeArgumentName {
+    def compileTimeNames: List[String]
+  }
+  protected object TypeArgumentName {
+
+    /** Known at compile time. */
+    final case class Static(name: String) extends TypeArgumentName {
+      def compileTimeNames: List[String] = List(name)
+    }
+
+    /** A type parameter, named by its pickler at runtime; `compileTimeNames` (the parameter's own) if it has no pickler with a name. */
+    final case class FromPickler(tpe: ??, compileTimeNames: List[String]) extends TypeArgumentName
+  }
+
+  /** `A`'s own name followed by [[flattenedTypeArgumentNames]], as when `A` is itself a type argument. */
+  protected def nameAndTypeArgumentNames[A: Type]: List[TypeArgumentName]
+
+  /** The name of `A`'s schema in the `ValDefsCache`: its *dealiased* printed form, so that `type Id = UUID` and `UUID` share one entry. Not
+    * unique (two local classes of the same name print the same), which is fine there: the cache also compares types.
     */
   protected def typeKey[A: Type]: String
 
@@ -81,9 +102,8 @@ trait PlatformSupport { this: MacroCommons =>
     */
   protected def dereferenceStable[A: Type](expr: Expr[A]): Option[Expr[A]]
 
-  /** `f(name = a)` rewritten as `f(a)`, everywhere in the tree. Hearth's `semiEval` does not see through named arguments, and
-    * `withToEncodedName(toEncodedName = _.toUpperCase)` is a natural thing to write. Only sound when the named arguments are already in
-    * parameter order, which holds for every single-parameter `with*` builder.
+  /** Whether `expr`, a summoned pickler, comes from `derives Pickler` or is a `Pickler.derived` call, possibly expanded or behind a given
+    * whose tree is available (see [[dereferenceStable]]).
     */
-  protected def dropNamedArgs[A: Type](expr: Expr[A]): Expr[A]
+  protected def isDerivedPickler(expr: UntypedExpr): Boolean
 }
