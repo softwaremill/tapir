@@ -12,7 +12,11 @@ object VerifyExamplesCompileUsingScalaCli {
       val errorOutput = new StringBuilder
       val logger = ProcessLogger((o: String) => (), (e: String) => errorOutput.append(e + "\n"))
       try {
-        val result = Process(List("scala-cli", "compile", example.toFile.getAbsolutePath), examplesSrcPath).!(logger)
+        // the outdated dependencies check fetches version listings from Maven Central, which rate-limits CI
+        val result = Process(
+          List("scala-cli", "compile", "--suppress-outdated-dependency-warning", example.toFile.getAbsolutePath),
+          examplesSrcPath
+        ).!(logger)
         if (result != 0) {
           throw new Exception(s"""Compiling $example failed.\n$errorOutput""".stripMargin)
         }
