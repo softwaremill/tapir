@@ -2,7 +2,10 @@ name: CI
 on:
   pull_request:
   push:
-    branches: ['**']
+    # scala-steward (update/**) & dependabot branches are tested only by their PRs (see the jobs' conditions), as
+    # their pushes would double the runs. Hence, these branch prefixes are reserved for bots: a human-pushed branch
+    # named this way gets no CI.
+    branches: ['**', '!update/**', '!dependabot/**']
     tags: [v*]
 permissions:
   contents: write        # release-drafter, auto-merge requirement
@@ -11,52 +14,14 @@ env:
   # .sbtopts specifies 8g, which is needed to import into IntelliJ, but on GH that exceeds the maximum available memory
   SBT_OPTS: -Xms4g -Xmx4g
 jobs:
-  # Downloads the dependencies of all `ci` matrix entries into one cache, which the `ci` jobs only restore. Otherwise,
-  # the first `ci` job to finish would save a cache with only its own dependencies.
-  deps-cache:
-    # same condition as for `ci`
-    if: |
-      github.event_name == 'push' ||
-      github.event.pull_request.head.repo.full_name != github.repository ||
-      github.event.pull_request.user.login == 'softwaremill-ci' ||
-      github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: ubuntu-24.04
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-    - uses: sbt/setup-sbt@7e114eae4f32ec3f93c851c2793376a77f384409 # v1, specifically v1.5.15
-    - name: Set up JDK
-      uses: actions/setup-java@v6.3.0
-      with:
-        distribution: 'temurin'
-        java-version: 21
-    - name: Cache dependencies
-      id: cache
-      uses: actions/cache@v6
-      with:
-        path: |
-          ~/.cache/coursier
-          ~/.ivy2/cache
-          ~/.sbt
-        key: sbt-deps-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt') }}
-        restore-keys: sbt-deps-
-    - name: Resolve dependencies
-      if: steps.cache.outputs.cache-hit != 'true'
-      # the env vars change which projects are aggregated; the sbt server keeps the env it was started with, hence the
-      # `shutdown` before the next run
-      run: |
-        STTP_NATIVE=1 sbt -v "update; shutdown"
-        ONLY_LOOM=1 sbt -v "update; shutdown"
-
   ci:
-    # run on 1) push, 2) external PRs, 3) github-actions PRs
-    # do not run on internal, non-steward PRs since those will be run by push to branch
+    # run on 1) push (except bot branches, see `on.push`), 2) external PRs, 3) steward & dependabot PRs
+    # do not run on internal, non-bot PRs since those will be run by push to branch
     if: |
       github.event_name == 'push' || 
       github.event.pull_request.head.repo.full_name != github.repository ||
       github.event.pull_request.user.login == 'softwaremill-ci' ||
       github.event.pull_request.user.login == 'dependabot[bot]'
-    needs: deps-cache
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -83,13 +48,7 @@ jobs:
         distribution: 'temurin'
         java-version: ${{ matrix.java }}
     - name: Restore dependencies cache
-      uses: actions/cache/restore@v6
-      with:
-        path: |
-          ~/.cache/coursier
-          ~/.ivy2/cache
-          ~/.sbt
-        key: sbt-deps-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt') }}
+      uses: ./.github/actions/deps-cache
     - name: Install sam cli
       if: matrix.java == '17'
       run: |
@@ -116,9 +75,7 @@ jobs:
         echo "STTP_NATIVE=1" >> $GITHUB_ENV
     - name: Install scala-cli
       if: matrix.target-platform == 'JVM' && matrix.java == '21' && matrix.scala-version == '3'
-      uses: VirtusLab/scala-cli-setup@9d61091a7d9d19f69faa59b31cdbc6ef2537eccc # main, specifically v1.19.0
-      with:
-        jvm: '' # needed because scala-cli-setup otherwise forces the installation of their default JVM (17)
+      run: .github/scripts/install-scala-cli.sh
     - name: Enable Loom-specific modules
       if: matrix.java == '21'
       run: echo "ONLY_LOOM=1" >> $GITHUB_ENV
@@ -204,6 +161,12 @@ jobs:
       with:
         name: 'tests-results-${{ matrix.scala-version }}-${{ matrix.target-platform }}-${{ matrix.java }}'
         path: '**/test-reports/TEST*.xml'
+    - name: Upload dependencies cache delta
+      if: ${{ !cancelled() }}
+      uses: ./.github/actions/deps-cache
+      with:
+        mode: upload-delta
+        name: ci-${{ matrix.scala-version }}-${{ matrix.target-platform }}-${{ matrix.java }}
     - name: Prepare release notes
       if: github.ref == 'refs/heads/master' # this should not run on PR builds
       uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v6, specifically v7.11.0
@@ -220,7 +183,6 @@ jobs:
       github.event.pull_request.head.repo.full_name != github.repository ||
       github.event.pull_request.user.login == 'softwaremill-ci' ||
       github.event.pull_request.user.login == 'dependabot[bot]'
-    needs: deps-cache
     runs-on: ubuntu-24.04
     steps:
     - name: Checkout
@@ -234,15 +196,15 @@ jobs:
         distribution: 'temurin'
         java-version: 21
     - name: Restore dependencies cache
-      uses: actions/cache/restore@v6
-      with:
-        path: |
-          ~/.cache/coursier
-          ~/.ivy2/cache
-          ~/.sbt
-        key: sbt-deps-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt') }}
+      uses: ./.github/actions/deps-cache
     - name: Check MiMa
       run: sbt -v mimaReportBinaryIssues
+    - name: Upload dependencies cache delta
+      if: ${{ !cancelled() }}
+      uses: ./.github/actions/deps-cache
+      with:
+        mode: upload-delta
+        name: mima
 
   codegen-sbt-plugin:
     name: OpenAPI codegen sbt plugin
@@ -251,7 +213,6 @@ jobs:
       github.event.pull_request.head.repo.full_name != github.repository ||
       github.event.pull_request.user.login == 'softwaremill-ci' ||
       github.event.pull_request.user.login == 'dependabot[bot]'
-    needs: deps-cache
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -267,15 +228,27 @@ jobs:
         distribution: 'temurin'
         java-version: ${{ matrix.java }}
     - name: Restore dependencies cache
-      uses: actions/cache/restore@v6
-      with:
-        path: |
-          ~/.cache/coursier
-          ~/.ivy2/cache
-          ~/.sbt
-        key: sbt-deps-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt') }}
+      uses: ./.github/actions/deps-cache
     - name: Test the sbt 1 and sbt 2 plugins
       run: sbt -v "openapiCodegenSbt2_12/scripted ; openapiCodegenSbt/scripted"
+    - name: Upload dependencies cache delta
+      if: ${{ !cancelled() }}
+      uses: ./.github/actions/deps-cache
+      with:
+        mode: upload-delta
+        name: codegen-${{ matrix.java }}
+
+  save-deps-cache:
+    needs: [ci, mima, codegen-sbt-plugin]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+    - name: Save dependencies cache
+      uses: ./.github/actions/deps-cache
+      with:
+        mode: save
 
   publish:
     name: Publish release
@@ -295,13 +268,7 @@ jobs:
           distribution: 'temurin'
           java-version: ${{ matrix.java }}
       - name: Restore dependencies cache
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            ~/.cache/coursier
-            ~/.ivy2/cache
-            ~/.sbt
-          key: sbt-deps-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt') }}
+        uses: ./.github/actions/deps-cache
       - name: Install libidn2-dev libcurl3-dev
         if: matrix.java == '17'
         run: |

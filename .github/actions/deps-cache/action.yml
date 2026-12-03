@@ -1,0 +1,91 @@
+name: Dependencies cache
+description: >
+  Dependencies cache shared by all jobs, stored as a GitHub Actions cache entry. Only master saves it: each job uploads
+  the files it downloaded on top of the restored cache as an artifact, and a final job adds them all to the latest cache
+  and saves the result as a new entry. Jobs don't save caches themselves: each would contain only that job's downloads
+  (entries can't be merged), other branches can't use each other's caches, and the ~2GB entries would evict master's
+  cache.
+inputs:
+  mode:
+    description: >
+      `restore`: restores the latest cache saved on master.
+      `upload-delta`: on master, uploads the files the job added since `restore`; does nothing on other branches.
+      `save`: adds the files uploaded by all jobs of this run to the latest cache, and saves it as a new entry; does
+      nothing if there are no such files.
+    default: restore
+  name:
+    description: For `upload-delta`, a name unique within the run (e.g. the job's name and matrix values)
+    default: ''
+runs:
+  using: composite
+  steps:
+  - name: Configure
+    id: config
+    shell: bash
+    # to start the cache from scratch, change the key prefix
+    run: |
+      paths=$'~/.cache/coursier\n~/.ivy2/cache\n~/.sbt'
+      echo "key-prefix=sbt-deps-" >> "$GITHUB_OUTPUT"
+      { echo "paths<<EOF"; echo "$paths"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+      { echo "DEPS_CACHE_PATHS<<EOF"; echo "$paths"; echo "EOF"; } >> "$GITHUB_ENV"
+
+  - name: Download the files added by other jobs
+    if: inputs.mode == 'save'
+    uses: actions/download-artifact@v8
+    with:
+      pattern: deps-delta-*
+      path: ${{ runner.temp }}/deps-delta
+      merge-multiple: true
+  - name: Check for added files
+    id: delta
+    if: inputs.mode == 'save'
+    shell: bash
+    run: |
+      if compgen -G "$RUNNER_TEMP/deps-delta/*.tar" > /dev/null; then
+        echo "found=true" >> "$GITHUB_OUTPUT"
+      else
+        echo "No added files, not saving the cache"
+      fi
+
+  - name: Restore
+    if: inputs.mode == 'restore' || steps.delta.outputs.found == 'true'
+    uses: actions/cache/restore@v6
+    with:
+      path: ${{ steps.config.outputs.paths }}
+      key: ${{ steps.config.outputs.key-prefix }}
+      restore-keys: ${{ steps.config.outputs.key-prefix }}
+  - name: Record the restored files
+    if: inputs.mode == 'restore'
+    shell: bash
+    run: ${{ github.action_path }}/../../scripts/deps-cache-delta.sh snapshot
+
+  # failing to update the cache only costs downloads in later runs, so it doesn't fail the job
+  - name: Collect the added files
+    continue-on-error: true
+    id: collect
+    if: inputs.mode == 'upload-delta' && github.event_name == 'push' && github.ref == 'refs/heads/master'
+    shell: bash
+    run: ${{ github.action_path }}/../../scripts/deps-cache-delta.sh collect "$RUNNER_TEMP/deps-delta-${{ inputs.name }}.tar"
+  - name: Upload the added files
+    continue-on-error: true
+    if: steps.collect.outcome == 'success'
+    uses: actions/upload-artifact@v7
+    with:
+      name: deps-delta-${{ inputs.name }}
+      path: ${{ runner.temp }}/deps-delta-${{ inputs.name }}.tar
+      if-no-files-found: ignore
+      retention-days: 1
+      compression-level: 0
+
+  - name: Add the files to the cache
+    continue-on-error: true
+    if: steps.delta.outputs.found == 'true'
+    shell: bash
+    run: for f in "$RUNNER_TEMP"/deps-delta/*.tar; do tar -C "$HOME" -xf "$f"; done
+  - name: Save
+    continue-on-error: true
+    if: steps.delta.outputs.found == 'true'
+    uses: actions/cache/save@v6
+    with:
+      path: ${{ steps.config.outputs.paths }}
+      key: ${{ steps.config.outputs.key-prefix }}${{ github.run_id }}-${{ github.run_attempt }}
