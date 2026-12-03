@@ -10,69 +10,13 @@ permissions:
 env:
   # .sbtopts specifies 8g, which is needed to import into IntelliJ, but on GH that exceeds the maximum available memory
   SBT_OPTS: -Xms4g -Xmx4g
+  # Only master saves the dependencies cache (see save-deps-cache); the other jobs and branches restore its latest entry
+  DEPS_CACHE_KEY_PREFIX: sbt-deps-
+  DEPS_CACHE_PATHS: |
+    ~/.cache/coursier
+    ~/.ivy2/cache
+    ~/.sbt
 jobs:
-  # Computes the dependencies cache key, and on master, downloads the dependencies of all the other jobs into one cache,
-  # which these jobs only restore. Otherwise, the first job to finish would save a cache with only its own dependencies.
-  # Other branches don't save a cache: they can't share it with each other, and the ~2GB entries would evict master's
-  # cache. If their dependencies differ, they restore master's latest cache, and download only the difference.
-  deps-cache:
-    # same condition as for `ci`
-    if: |
-      github.event_name == 'push' ||
-      github.event.pull_request.head.repo.full_name != github.repository ||
-      github.event.pull_request.user.login == 'softwaremill-ci' ||
-      github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: ubuntu-24.04
-    env:
-      SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-    outputs:
-      key: ${{ steps.key.outputs.key }}
-      restore-key: ${{ steps.key.outputs.restore-key }}
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-    - name: Compute cache key
-      id: key
-      # The hash makes master save a new cache when dependencies may have changed, as a saved cache can't be updated.
-      # The new cache starts from the previous one (`restore-key`), so it keeps all versions ever downloaded; the year
-      # in the prefix starts from scratch yearly, dropping unused versions.
-      run: |
-        restore_key="sbt-deps-$(date -u +%Y)-"
-        echo "restore-key=$restore_key" >> "$GITHUB_OUTPUT"
-        echo "key=${restore_key}${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt', 'examples/src/**/*.scala', '.github/scripts/install-scala-cli.sh') }}" >> "$GITHUB_OUTPUT"
-    - uses: sbt/setup-sbt@7e114eae4f32ec3f93c851c2793376a77f384409 # v1, specifically v1.5.15
-      if: env.SAVE_CACHE == 'true'
-    - name: Set up JDK
-      if: env.SAVE_CACHE == 'true'
-      uses: actions/setup-java@v6.3.0
-      with:
-        distribution: 'temurin'
-        java-version: 21
-    - name: Cache dependencies
-      if: env.SAVE_CACHE == 'true'
-      id: cache
-      uses: actions/cache@v6
-      with:
-        path: |
-          ~/.cache/coursier
-          ~/.ivy2/cache
-          ~/.sbt
-        key: ${{ steps.key.outputs.key }}
-        restore-keys: ${{ steps.key.outputs.restore-key }}
-    - name: Install scala-cli
-      if: env.SAVE_CACHE == 'true' && steps.cache.outputs.cache-hit != 'true'
-      run: .github/scripts/install-scala-cli.sh
-    - name: Resolve dependencies
-      if: env.SAVE_CACHE == 'true' && steps.cache.outputs.cache-hit != 'true'
-      timeout-minutes: 40
-      # the env vars change which projects are aggregated; the sbt server keeps the env it was started with, hence the
-      # `shutdown` before the next run
-      # besides `update`, downloads what's otherwise resolved on demand: the Scala.js linker, and the examples'
-      # dependencies, Bloop & the compiler used by scala-cli
-      run: |
-        STTP_NATIVE=1 sbt -v "update; Global/scalaJSLinkerImpl/fullClasspath; shutdown"
-        ONLY_LOOM=1 sbt -v "update; examples/verifyExamplesCompileUsingScalaCli; shutdown"
-
   ci:
     # run on 1) push, 2) external PRs, 3) github-actions PRs
     # do not run on internal, non-steward PRs since those will be run by push to branch
@@ -81,7 +25,6 @@ jobs:
       github.event.pull_request.head.repo.full_name != github.repository ||
       github.event.pull_request.user.login == 'softwaremill-ci' ||
       github.event.pull_request.user.login == 'dependabot[bot]'
-    needs: deps-cache
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -108,14 +51,7 @@ jobs:
         distribution: 'temurin'
         java-version: ${{ matrix.java }}
     - name: Restore dependencies cache
-      uses: actions/cache/restore@v6
-      with:
-        path: |
-          ~/.cache/coursier
-          ~/.ivy2/cache
-          ~/.sbt
-        key: ${{ needs.deps-cache.outputs.key }}
-        restore-keys: ${{ needs.deps-cache.outputs.restore-key }}
+      uses: ./.github/actions/restore-deps-cache
     - name: Install sam cli
       if: matrix.java == '17'
       run: |
@@ -228,6 +164,11 @@ jobs:
       with:
         name: 'tests-results-${{ matrix.scala-version }}-${{ matrix.target-platform }}-${{ matrix.java }}'
         path: '**/test-reports/TEST*.xml'
+    - name: Upload dependencies cache delta
+      if: ${{ !cancelled() }}
+      uses: ./.github/actions/upload-deps-delta
+      with:
+        name: ci-${{ matrix.scala-version }}-${{ matrix.target-platform }}-${{ matrix.java }}
     - name: Prepare release notes
       if: github.ref == 'refs/heads/master' # this should not run on PR builds
       uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v6, specifically v7.11.0
@@ -244,7 +185,6 @@ jobs:
       github.event.pull_request.head.repo.full_name != github.repository ||
       github.event.pull_request.user.login == 'softwaremill-ci' ||
       github.event.pull_request.user.login == 'dependabot[bot]'
-    needs: deps-cache
     runs-on: ubuntu-24.04
     steps:
     - name: Checkout
@@ -258,16 +198,14 @@ jobs:
         distribution: 'temurin'
         java-version: 21
     - name: Restore dependencies cache
-      uses: actions/cache/restore@v6
-      with:
-        path: |
-          ~/.cache/coursier
-          ~/.ivy2/cache
-          ~/.sbt
-        key: ${{ needs.deps-cache.outputs.key }}
-        restore-keys: ${{ needs.deps-cache.outputs.restore-key }}
+      uses: ./.github/actions/restore-deps-cache
     - name: Check MiMa
       run: sbt -v mimaReportBinaryIssues
+    - name: Upload dependencies cache delta
+      if: ${{ !cancelled() }}
+      uses: ./.github/actions/upload-deps-delta
+      with:
+        name: mima
 
   codegen-sbt-plugin:
     name: OpenAPI codegen sbt plugin
@@ -276,7 +214,6 @@ jobs:
       github.event.pull_request.head.repo.full_name != github.repository ||
       github.event.pull_request.user.login == 'softwaremill-ci' ||
       github.event.pull_request.user.login == 'dependabot[bot]'
-    needs: deps-cache
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -292,20 +229,56 @@ jobs:
         distribution: 'temurin'
         java-version: ${{ matrix.java }}
     - name: Restore dependencies cache
-      uses: actions/cache/restore@v6
-      with:
-        path: |
-          ~/.cache/coursier
-          ~/.ivy2/cache
-          ~/.sbt
-        key: ${{ needs.deps-cache.outputs.key }}
-        restore-keys: ${{ needs.deps-cache.outputs.restore-key }}
+      uses: ./.github/actions/restore-deps-cache
     - name: Test the sbt 1 and sbt 2 plugins
       run: sbt -v "openapiCodegenSbt2_12/scripted ; openapiCodegenSbt/scripted"
+    - name: Upload dependencies cache delta
+      if: ${{ !cancelled() }}
+      uses: ./.github/actions/upload-deps-delta
+      with:
+        name: codegen-${{ matrix.java }}
+
+  # On master, saves a new dependencies cache: the latest one, plus the files that the other jobs downloaded. The jobs
+  # don't save caches themselves: each would contain only its own downloads, and the ~2GB entries would evict master's
+  # cache (other branches can't use each other's caches anyway).
+  save-deps-cache:
+    needs: [ci, mima, codegen-sbt-plugin]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Download dependencies cache deltas
+      uses: actions/download-artifact@v8
+      with:
+        pattern: deps-delta-*
+        path: ${{ runner.temp }}/deps-delta
+        merge-multiple: true
+    - name: Check for new files
+      id: delta
+      run: |
+        if compgen -G "$RUNNER_TEMP/deps-delta/*.tar" > /dev/null; then
+          echo "found=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "No new files, not saving the cache"
+        fi
+    - name: Checkout
+      if: steps.delta.outputs.found == 'true'
+      uses: actions/checkout@v7
+    - name: Restore dependencies cache
+      if: steps.delta.outputs.found == 'true'
+      uses: ./.github/actions/restore-deps-cache
+    - name: Add new files
+      if: steps.delta.outputs.found == 'true'
+      run: for f in "$RUNNER_TEMP"/deps-delta/*.tar; do tar -C "$HOME" -xf "$f"; done
+    - name: Save dependencies cache
+      if: steps.delta.outputs.found == 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ env.DEPS_CACHE_PATHS }}
+        key: ${{ env.DEPS_CACHE_KEY_PREFIX }}${{ github.run_id }}-${{ github.run_attempt }}
 
   publish:
     name: Publish release
-    needs: [deps-cache, ci, codegen-sbt-plugin]
+    needs: [ci, codegen-sbt-plugin]
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     strategy:
@@ -321,14 +294,7 @@ jobs:
           distribution: 'temurin'
           java-version: ${{ matrix.java }}
       - name: Restore dependencies cache
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            ~/.cache/coursier
-            ~/.ivy2/cache
-            ~/.sbt
-          key: ${{ needs.deps-cache.outputs.key }}
-          restore-keys: ${{ needs.deps-cache.outputs.restore-key }}
+        uses: ./.github/actions/restore-deps-cache
       - name: Install libidn2-dev libcurl3-dev
         if: matrix.java == '17'
         run: |

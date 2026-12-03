@@ -1,0 +1,23 @@
+name: Upload dependencies cache delta
+description: >
+  On master, uploads the files the job added to the dependencies cache since restore-deps-cache, for the
+  save-deps-cache job. Does nothing on other branches.
+inputs:
+  name:
+    description: Unique name of the job (incl. matrix values)
+    required: true
+runs:
+  using: composite
+  steps:
+  - id: collect
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    shell: bash
+    run: ${{ github.action_path }}/../../scripts/deps-cache-delta.sh collect "$RUNNER_TEMP/deps-delta-${{ inputs.name }}.tar"
+  - if: steps.collect.outcome == 'success'
+    uses: actions/upload-artifact@v7
+    with:
+      name: deps-delta-${{ inputs.name }}
+      path: ${{ runner.temp }}/deps-delta-${{ inputs.name }}.tar
+      if-no-files-found: ignore
+      retention-days: 1
+      compression-level: 0
