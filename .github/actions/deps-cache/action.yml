@@ -1,8 +1,10 @@
 name: Dependencies cache
 description: >
-  Dependencies cache shared by all jobs. Only master saves it, after all jobs finish, adding what each of them
-  downloaded. Jobs don't save caches themselves: each would contain only that job's downloads, other branches can't use
-  each other's caches, and the ~2GB entries would evict master's cache.
+  Dependencies cache shared by all jobs, stored as a GitHub Actions cache entry. Only master saves it: each job uploads
+  the files it downloaded on top of the restored cache as an artifact, and a final job adds them all to the latest cache
+  and saves the result as a new entry. Jobs don't save caches themselves: each would contain only that job's downloads
+  (entries can't be merged), other branches can't use each other's caches, and the ~2GB entries would evict master's
+  cache.
 inputs:
   mode:
     description: >
