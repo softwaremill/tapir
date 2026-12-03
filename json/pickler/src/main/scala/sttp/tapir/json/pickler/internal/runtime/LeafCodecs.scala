@@ -39,10 +39,10 @@ object LeafCodecs {
     def encodeValue(x: OffsetDateTime, out: JsonWriter): Unit = out.writeVal(DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(x))
   }
 
-  // With a region zone, writes e.g. `+01:00[Europe/Paris]`, which is not RFC 3339; tapir core's codecs and circe do the same.
+  // Writes the offset only, dropping a region zone (`[Europe/Paris]`), which RFC 3339 has no syntax for. Reads both forms.
   val zonedDateTime: JsonValueCodec[ZonedDateTime] = new JsonValueCodec[ZonedDateTime] {
     def nullValue: ZonedDateTime = null
     def decodeValue(in: JsonReader, default: ZonedDateTime): ZonedDateTime = in.readZonedDateTime(default)
-    def encodeValue(x: ZonedDateTime, out: JsonWriter): Unit = out.writeVal(DateTimeFormatter.ISO_ZONED_DATE_TIME.format(x))
+    def encodeValue(x: ZonedDateTime, out: JsonWriter): Unit = out.writeVal(DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(x))
   }
 }

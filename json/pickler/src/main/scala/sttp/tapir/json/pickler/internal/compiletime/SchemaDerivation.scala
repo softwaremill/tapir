@@ -226,7 +226,8 @@ private[pickler] trait SchemaDerivation {
     implicit val StringT: Type[String] = STypes.StringT
     // tapir's own convention (`SchemaMacros.generateSchemaForMap`): a `String` key contributes nothing to the name,
     // the value's name comes first and its type arguments are flattened in after it.
-    val typeParams = Expr(tapirFullName[Value] :: flattenedTypeArguments[Value])
+    val valueName = if (isAbstractType[Value]) Right(value) else Left(tapirFullName[Value])
+    val typeParams = typeNamesExpr(valueName :: flattenedTypeArgumentParts[Value])
     deriveSchemaFor[Value](using sctx.nest[Value]).map { schema =>
       Expr.quote(SchemaUtils.mapSchema[Value](Expr.splice(schema), Expr.splice(typeParams)).asInstanceOf[Schema[A]])
     }
@@ -454,15 +455,45 @@ private[pickler] trait SchemaDerivation {
   // Names and annotations
   // -----------------------------------------------------------------------------------------------------------------
 
-  /** `NameSupport.sNameOf[A]`, reified: the same `SName` the codec half feeds to `toDiscriminatorValue`. */
-  protected def sNameExpr[A: Type]: Expr[SName] = {
+  /** `NameSupport.sNameOf[A]`, reified, except that type arguments which are type parameters are named at runtime (see [[typeNameExpr]]).
+    * The codec half's discriminator values use `sNameOf[A]`; the default `toDiscriminatorValue` ignores the type arguments.
+    */
+  protected def sNameExpr[A: Type]: Expr[SName] =
+    typeEncodedName[A] match {
+      case Some(encoded) =>
+        implicit val SNameT: Type[SName] = STypes.SNameT
+        implicit val StringT: Type[String] = STypes.StringT
+        val name = Expr(encoded)
+        Expr.quote(SName(Expr.splice(name), Nil))
+      case None => typeNameExpr[A]
+    }
+
+  /** `A`'s name and flattened type arguments, ignoring `@encodedName`. A type argument that is a type parameter, as in
+    * `def boxed[T: Pickler] = Pickler.derived[Box[T]]`, is named by its pickler at runtime.
+    */
+  protected def typeNameExpr[A: Type]: Expr[SName] = {
     implicit val SNameT: Type[SName] = STypes.SNameT
     implicit val StringT: Type[String] = STypes.StringT
-    implicit val ListStringT: Type[List[String]] = STypes.ListStringT
-    val name = sNameOf[A]
-    val fullName = Expr(name.fullName)
-    val typeParameters = Expr(name.typeParameterShortNames)
+    val fullName = Expr(tapirFullName[A])
+    val typeParameters = typeNamesExpr(flattenedTypeArgumentParts[A])
     Expr.quote(SName(Expr.splice(fullName), Expr.splice(typeParameters)))
+  }
+
+  private def typeNamesExpr(parts: List[Either[String, ??]]): Expr[List[String]] = {
+    implicit val StringT: Type[String] = STypes.StringT
+    implicit val ListStringT: Type[List[String]] = STypes.ListStringT
+    parts.foldRight(Expr.quote(List.empty[String])) {
+      case (Left(name), tail) =>
+        val nameExpr = Expr(name)
+        Expr.quote(Expr.splice(nameExpr) :: Expr.splice(tail))
+      case (Right(parameter), tail) =>
+        import parameter.Underlying as P
+        val fallback = Expr(tapirFullName[P])
+        typeParameterPickler[P] match {
+          case Some(pickler) => Expr.quote(SchemaUtils.typeArgumentNames(Expr.splice(pickler), Expr.splice(fallback)) ::: Expr.splice(tail))
+          case None          => Expr.quote(Expr.splice(fallback) :: Expr.splice(tail))
+        }
+    }
   }
 
   private def collectAnnotationsExpr(annotations: List[UntypedExpr]): Expr[List[Any]] = {

@@ -19,7 +19,11 @@ object PicklerFactories {
   }
 
   /** Emitted by `Pickler.derived`: as [[instance]], but recognisable in the expansion (see `PlatformSupport.isDerivedPickler`). */
-  def derived[A](schemaValue: Schema[A], codecValue: JsonValueCodec[A]): Pickler[A] = instance(schemaValue, codecValue)
+  def derived[A](schemaValue: Schema[A], codecValue: JsonValueCodec[A], typeNameValue: Schema.SName): Pickler[A] = new Pickler[A] {
+    val schema: Schema[A] = schemaValue
+    val codec: JsonValueCodec[A] = codecValue
+    override private[pickler] val typeName: Option[Schema.SName] = Some(typeNameValue)
+  }
 
   /** Emitted by `Pickler.derivedEnumeration`: the singleton values plus the pickler `Pickler.derived` would produce. */
   def enumerationBuilder[A](values: List[A], schema: Schema[A], codec: JsonValueCodec[A]): CreateDerivedEnumerationPickler[A] =

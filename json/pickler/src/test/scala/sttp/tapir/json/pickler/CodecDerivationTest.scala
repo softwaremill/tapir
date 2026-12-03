@@ -163,6 +163,21 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     roundTrip(pickler, Boxed(Book("a", "t")), """{"value":{"author":"a","title":"t"}}""")
   }
 
+  it should "name a type derived in a generic method by the type parameter's actual type" in {
+    def boxed[A: Pickler]: Pickler[Boxed[A]] = Pickler.derived[Boxed[A]]
+    def mapped[A: Pickler]: Pickler[Map[String, A]] = Pickler.derived[Map[String, A]]
+    val boxedName = "sttp.tapir.json.pickler.CodecFixtures.Boxed"
+    boxed[Int](using Pickler.derived).schema.name shouldBe Some(Schema.SName(boxedName, List("scala.Int")))
+    boxed[String](using Pickler.derived).schema.name shouldBe Some(Schema.SName(boxedName, List("java.lang.String")))
+    boxed[List[Book]](using Pickler.derived).schema.name shouldBe Some(
+      Schema.SName(boxedName, List("scala.collection.immutable.List", "sttp.tapir.json.pickler.CodecFixtures.Book"))
+    )
+    boxed[Boxed[Int]](using boxed[Int](using Pickler.derived)).schema.name shouldBe Some(
+      Schema.SName(boxedName, List(boxedName, "scala.Int"))
+    )
+    mapped[Int](using Pickler.derived).schema.name shouldBe Some(Schema.SName("Map", List("scala.Int")))
+  }
+
   it should "use the constructor of a case class whose constructor is private where it is accessible" in {
     roundTrip(summon[Pickler[PrivateConstructor]], PrivateConstructor.of(1), """{"a":1}""")
   }

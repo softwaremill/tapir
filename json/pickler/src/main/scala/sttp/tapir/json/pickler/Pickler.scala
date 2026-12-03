@@ -24,6 +24,11 @@ trait Pickler[A] {
 
   def codec: JsonValueCodec[A]
 
+  /** `A`'s name and flattened type arguments, set by [[Pickler.derived]]. A type derived in a generic method takes the name of its type
+    * parameter from here, as it is not known at compile time.
+    */
+  private[pickler] def typeName: Option[Schema.SName] = None
+
   /** Converts this pickler into a tapir JSON [[JsonCodec]], combining the derived schema with the derived jsoniter-scala codec.
     *
     * Decoding uses the jsoniter-scala `ReaderConfig` given in scope, if any.

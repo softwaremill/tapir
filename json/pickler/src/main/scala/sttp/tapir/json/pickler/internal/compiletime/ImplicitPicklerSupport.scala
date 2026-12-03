@@ -47,6 +47,9 @@ private[pickler] trait ImplicitPicklerSupport { this: MacroCommons & PlatformSup
         case None       => MIO.pure(None)
       }
 
+  /** The pickler of a type parameter `A`, e.g. from a context bound, which knows `A`'s name at runtime. */
+  protected def typeParameterPickler[A: Type]: Option[Expr[Pickler[A]]] = summonUserPickler[A]
+
   private def summonUserPickler[A: Type]: Option[Expr[Pickler[A]]] =
     memo.get[A] match {
       case Some(cached) => cached.map(_.value.asInstanceOf[Expr[Pickler[A]]])

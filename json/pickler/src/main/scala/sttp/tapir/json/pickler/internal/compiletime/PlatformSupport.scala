@@ -31,6 +31,14 @@ private[pickler] trait PlatformSupport { this: MacroCommons =>
     */
   protected def flattenedTypeArguments[A: Type]: List[String]
 
+  /** As [[flattenedTypeArguments]], but a type argument that is a type parameter (of an enclosing method or class) is given as its type:
+    * its name is only known at runtime.
+    */
+  protected def flattenedTypeArgumentParts[A: Type]: List[Either[String, ??]]
+
+  /** Whether `A` is a type parameter (of an enclosing method or class), or another abstract type. */
+  protected def isAbstractType[A: Type]: Boolean
+
   /** The name of `A`'s schema in the `ValDefsCache`: its *dealiased* printed form, so that `type Id = UUID` and `UUID` share one entry. Not
     * unique (two local classes of the same name print the same), which is fine there: the cache also compares types.
     */

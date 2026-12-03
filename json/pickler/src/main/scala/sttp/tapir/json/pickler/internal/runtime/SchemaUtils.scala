@@ -3,6 +3,7 @@ package sttp.tapir.json.pickler.internal.runtime
 import sttp.tapir.Schema.SName
 import sttp.tapir.SchemaType.{SArray, SCoproduct, SDiscriminator, SOpenProduct, SProduct, SProductField, SRef, SString, SchemaWithValue}
 import sttp.tapir.{FieldName, Schema, Validator}
+import sttp.tapir.json.pickler.Pickler
 
 /** Runtime constructors for [[Schema]] values, invoked by macro-generated code.
   *
@@ -122,6 +123,12 @@ object SchemaUtils {
     }
 
   /** Reference to a schema being derived further up the stack — how recursion terminates. */
+  /** The flattened name of a type argument that is a type parameter at the derivation site: taken from its pickler, or its schema;
+    * `fallback` (the type parameter's compile-time name) if neither has one, e.g. for a hand-written pickler of a primitive.
+    */
+  def typeArgumentNames(pickler: Pickler[?], fallback: String): List[String] =
+    pickler.typeName.orElse(pickler.schema.name).fold(List(fallback))(name => name.fullName :: name.typeParameterShortNames)
+
   def refSchema[T](name: SName): Schema[T] = Schema[T](SRef[T](name))
 
   // -- Wrappers ---------------------------------------------------------------------------------------------------

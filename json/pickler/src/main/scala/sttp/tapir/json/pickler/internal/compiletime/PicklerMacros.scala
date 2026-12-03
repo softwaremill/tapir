@@ -65,7 +65,8 @@ final private[pickler] class PicklerMacros(q: Quotes)
       val (schemaExpr, codecExpr) = runSafe {
         environment[A](configExpr).flatMap(env => deriveSchemaRecursively[A](cache, env).parTuple(deriveCodec[A](env)))
       }
-      Expr.quote(PicklerFactories.derived[A](Expr.splice(schemaExpr), Expr.splice(codecExpr)))
+      val typeName = typeNameExpr[A]
+      Expr.quote(PicklerFactories.derived[A](Expr.splice(schemaExpr), Expr.splice(codecExpr), Expr.splice(typeName)))
     }
   }
 
@@ -473,6 +474,24 @@ private[compiletime] trait PlatformSupportScala3 extends PlatformSupport { this:
   }
 
   protected def flattenedTypeArguments[A: Type]: List[String] = SNameMacros.extractTypeArguments(TypeRepr.of[A].dealias)
+
+  // The same traversal as `SNameMacros.extractTypeArguments`.
+  protected def flattenedTypeArgumentParts[A: Type]: List[Either[String, ??]] = {
+    def all(tpe: TypeRepr): List[TypeRepr] = tpe match {
+      case applied: AppliedType => applied.args.flatMap(arg => arg :: all(arg))
+      case _                    => Nil
+    }
+    all(TypeRepr.of[A].dealias).map { arg =>
+      if (isAbstract(arg)) Right(arg.as_??) else Left(SNameMacros.typeFullNameFromTpe(arg))
+    }
+  }
+
+  protected def isAbstractType[A: Type]: Boolean = isAbstract(TypeRepr.of[A])
+
+  private def isAbstract(tpe: TypeRepr): Boolean = {
+    val symbol = tpe.dealias.typeSymbol
+    symbol.isTypeParam || symbol.isAbstractType
+  }
 
   protected def typeKey[A: Type]: String = {
     def deepDealias(tpe: TypeRepr): TypeRepr = tpe.dealias match {
