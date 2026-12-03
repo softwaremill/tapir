@@ -473,24 +473,20 @@ private[compiletime] trait PlatformSupportScala3 extends PlatformSupport { this:
 
   // The traversal of `SNameMacros.extractTypeArguments`, except that the arguments of a type parameter (`F` in `F[Int]`) are named by its
   // pickler, with the rest of the type.
-  protected def flattenedTypeArgumentNames[A: Type]: List[TypeArgumentName] = {
-    def staticNames(tpe: TypeRepr): List[String] = tpe match {
-      case applied: AppliedType => applied.args.flatMap(arg => SNameMacros.typeFullNameFromTpe(arg) :: staticNames(arg))
-      case _                    => Nil
-    }
-    def names(tpe: TypeRepr): List[TypeArgumentName] = tpe match {
-      case applied: AppliedType =>
-        applied.args.flatMap { arg =>
-          val name = SNameMacros.typeFullNameFromTpe(arg)
-          if (isAbstract(arg)) List(TypeArgumentName.FromPickler(arg.as_??, name :: staticNames(arg)))
-          else TypeArgumentName.Static(name) :: names(arg)
-        }
-      case _ => Nil
-    }
-    names(TypeRepr.of[A].dealias)
+  protected def flattenedTypeArgumentNames[A: Type]: List[TypeArgumentName] = typeArgumentNames(TypeRepr.of[A].dealias)
+
+  protected def nameAndTypeArgumentNames[A: Type]: List[TypeArgumentName] = argumentNames(TypeRepr.of[A])
+
+  private def typeArgumentNames(tpe: TypeRepr): List[TypeArgumentName] = tpe match {
+    case applied: AppliedType => applied.args.flatMap(argumentNames)
+    case _                    => Nil
   }
 
-  protected def isAbstractType[A: Type]: Boolean = isAbstract(TypeRepr.of[A])
+  private def argumentNames(arg: TypeRepr): List[TypeArgumentName] = {
+    val name = SNameMacros.typeFullNameFromTpe(arg)
+    if (isAbstract(arg)) List(TypeArgumentName.FromPickler(arg.as_??, name :: SNameMacros.extractTypeArguments(arg)))
+    else TypeArgumentName.Static(name) :: typeArgumentNames(arg)
+  }
 
   private def isAbstract(tpe: TypeRepr): Boolean = {
     val symbol = tpe.dealias.typeSymbol

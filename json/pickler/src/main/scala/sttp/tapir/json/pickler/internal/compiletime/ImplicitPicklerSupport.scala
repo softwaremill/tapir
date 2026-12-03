@@ -35,6 +35,9 @@ private[pickler] trait ImplicitPicklerSupport { this: MacroCommons & PlatformSup
     Type[auto.type].unsortedMethodsNamed("picklerForType").map(_.asUntyped)
   }
 
+  /** The user pickler to use for a nested `A`: none for excluded types, subtypes of a sealed hierarchy, or derived picklers referring back
+    * to an excluded type.
+    */
   protected def userPickler[A: Type](env: DerivationEnv): MIO[Option[Expr[Pickler[A]]]] =
     if (env.implicitLookupExclusions.contains[A] || hasSealedParent[A]) MIO.pure(None)
     else

@@ -223,13 +223,9 @@ private[pickler] trait SchemaDerivation {
 
   private def deriveMapSchema[A: SchemaCtx](value: ??): MIO[Expr[Schema[A]]] = {
     import value.Underlying as Value
-    implicit val StringT: Type[String] = STypes.StringT
     // tapir's own convention (`SchemaMacros.generateSchemaForMap`): a `String` key contributes nothing to the name,
     // the value's name comes first and its type arguments are flattened in after it.
-    val valueName =
-      if (isAbstractType[Value]) List(TypeArgumentName.FromPickler(value, tapirFullName[Value] :: flattenedTypeArguments[Value]))
-      else TypeArgumentName.Static(tapirFullName[Value]) :: flattenedTypeArgumentNames[Value]
-    val typeParams = typeNamesExpr(valueName)
+    val typeParams = typeNamesExpr(nameAndTypeArgumentNames[Value])
     deriveSchemaFor[Value](using sctx.nest[Value]).map { schema =>
       Expr.quote(SchemaUtils.mapSchema[Value](Expr.splice(schema), Expr.splice(typeParams)).asInstanceOf[Schema[A]])
     }

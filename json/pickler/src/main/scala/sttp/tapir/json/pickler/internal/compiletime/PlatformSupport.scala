@@ -49,8 +49,8 @@ private[pickler] trait PlatformSupport { this: MacroCommons =>
     final case class FromPickler(tpe: ??, compileTimeNames: List[String]) extends TypeArgumentName
   }
 
-  /** Whether `A` is a type parameter (of an enclosing method or class), or another abstract type. */
-  protected def isAbstractType[A: Type]: Boolean
+  /** `A`'s own name followed by [[flattenedTypeArgumentNames]], as when `A` is itself a type argument. */
+  protected def nameAndTypeArgumentNames[A: Type]: List[TypeArgumentName]
 
   /** The name of `A`'s schema in the `ValDefsCache`: its *dealiased* printed form, so that `type Id = UUID` and `UUID` share one entry. Not
     * unique (two local classes of the same name print the same), which is fine there: the cache also compares types.

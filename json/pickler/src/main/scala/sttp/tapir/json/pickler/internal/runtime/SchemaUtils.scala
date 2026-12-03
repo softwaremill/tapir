@@ -123,7 +123,7 @@ object SchemaUtils {
     }
 
   /** The flattened name of a type argument that is a type parameter at the derivation site: its pickler's, or `fallback` (the type
-    * parameter's compile-time name) if the pickler has none, e.g. a hand-written pickler of a primitive.
+    * parameter's flattened compile-time names) if the pickler has none, e.g. a hand-written pickler of a primitive.
     */
   def typeArgumentNames(pickler: Pickler[?], fallback: List[String]): List[String] = pickler.flattenedName.getOrElse(fallback)
 
