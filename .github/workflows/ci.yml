@@ -27,12 +27,19 @@ jobs:
       SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
     outputs:
       key: ${{ steps.key.outputs.key }}
+      restore-key: ${{ steps.key.outputs.restore-key }}
     steps:
     - name: Checkout
       uses: actions/checkout@v7
     - name: Compute cache key
       id: key
-      run: echo "key=sbt-deps-${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt', 'examples/src/**/*.scala', '.github/scripts/install-scala-cli.sh') }}" >> "$GITHUB_OUTPUT"
+      # The hash makes master save a new cache when dependencies may have changed, as a saved cache can't be updated.
+      # The new cache starts from the previous one (`restore-key`), so it keeps all versions ever downloaded; the year
+      # in the prefix starts from scratch yearly, dropping unused versions.
+      run: |
+        restore_key="sbt-deps-$(date -u +%Y)-"
+        echo "restore-key=$restore_key" >> "$GITHUB_OUTPUT"
+        echo "key=$restore_key${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt', 'examples/src/**/*.scala', '.github/scripts/install-scala-cli.sh') }}" >> "$GITHUB_OUTPUT"
     - uses: sbt/setup-sbt@7e114eae4f32ec3f93c851c2793376a77f384409 # v1, specifically v1.5.15
       if: env.SAVE_CACHE == 'true'
     - name: Set up JDK
@@ -51,7 +58,7 @@ jobs:
           ~/.ivy2/cache
           ~/.sbt
         key: ${{ steps.key.outputs.key }}
-        restore-keys: sbt-deps-
+        restore-keys: ${{ steps.key.outputs.restore-key }}
     - name: Install scala-cli
       if: env.SAVE_CACHE == 'true' && steps.cache.outputs.cache-hit != 'true'
       run: .github/scripts/install-scala-cli.sh
@@ -108,7 +115,7 @@ jobs:
           ~/.ivy2/cache
           ~/.sbt
         key: ${{ needs.deps-cache.outputs.key }}
-        restore-keys: sbt-deps-
+        restore-keys: ${{ needs.deps-cache.outputs.restore-key }}
     - name: Install sam cli
       if: matrix.java == '17'
       run: |
@@ -258,7 +265,7 @@ jobs:
           ~/.ivy2/cache
           ~/.sbt
         key: ${{ needs.deps-cache.outputs.key }}
-        restore-keys: sbt-deps-
+        restore-keys: ${{ needs.deps-cache.outputs.restore-key }}
     - name: Check MiMa
       run: sbt -v mimaReportBinaryIssues
 
@@ -292,7 +299,7 @@ jobs:
           ~/.ivy2/cache
           ~/.sbt
         key: ${{ needs.deps-cache.outputs.key }}
-        restore-keys: sbt-deps-
+        restore-keys: ${{ needs.deps-cache.outputs.restore-key }}
     - name: Test the sbt 1 and sbt 2 plugins
       run: sbt -v "openapiCodegenSbt2_12/scripted ; openapiCodegenSbt/scripted"
 
@@ -321,7 +328,7 @@ jobs:
             ~/.ivy2/cache
             ~/.sbt
           key: ${{ needs.deps-cache.outputs.key }}
-          restore-keys: sbt-deps-
+          restore-keys: ${{ needs.deps-cache.outputs.restore-key }}
       - name: Install libidn2-dev libcurl3-dev
         if: matrix.java == '17'
         run: |
