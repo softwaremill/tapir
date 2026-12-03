@@ -39,7 +39,7 @@ jobs:
       run: |
         restore_key="sbt-deps-$(date -u +%Y)-"
         echo "restore-key=$restore_key" >> "$GITHUB_OUTPUT"
-        echo "key=$restore_key${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt', 'examples/src/**/*.scala', '.github/scripts/install-scala-cli.sh') }}" >> "$GITHUB_OUTPUT"
+        echo "key=${restore_key}${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '**/project/**.sbt', 'examples/src/**/*.scala', '.github/scripts/install-scala-cli.sh') }}" >> "$GITHUB_OUTPUT"
     - uses: sbt/setup-sbt@7e114eae4f32ec3f93c851c2793376a77f384409 # v1, specifically v1.5.15
       if: env.SAVE_CACHE == 'true'
     - name: Set up JDK
