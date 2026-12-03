@@ -2,7 +2,8 @@ name: CI
 on:
   pull_request:
   push:
-    branches: ['**']
+    # steward & dependabot branches are tested by their PRs; testing their pushes too would double the downloads
+    branches: ['**', '!update/**', '!dependabot/**']
     tags: [v*]
 permissions:
   contents: write        # release-drafter, auto-merge requirement
@@ -10,12 +11,6 @@ permissions:
 env:
   # .sbtopts specifies 8g, which is needed to import into IntelliJ, but on GH that exceeds the maximum available memory
   SBT_OPTS: -Xms4g -Xmx4g
-  # Only master saves the dependencies cache (see save-deps-cache); the other jobs and branches restore its latest entry
-  DEPS_CACHE_KEY_PREFIX: sbt-deps-
-  DEPS_CACHE_PATHS: |
-    ~/.cache/coursier
-    ~/.ivy2/cache
-    ~/.sbt
 jobs:
   ci:
     # run on 1) push, 2) external PRs, 3) github-actions PRs
@@ -51,7 +46,7 @@ jobs:
         distribution: 'temurin'
         java-version: ${{ matrix.java }}
     - name: Restore dependencies cache
-      uses: ./.github/actions/restore-deps-cache
+      uses: ./.github/actions/deps-cache
     - name: Install sam cli
       if: matrix.java == '17'
       run: |
@@ -166,8 +161,9 @@ jobs:
         path: '**/test-reports/TEST*.xml'
     - name: Upload dependencies cache delta
       if: ${{ !cancelled() }}
-      uses: ./.github/actions/upload-deps-delta
+      uses: ./.github/actions/deps-cache
       with:
+        mode: upload-delta
         name: ci-${{ matrix.scala-version }}-${{ matrix.target-platform }}-${{ matrix.java }}
     - name: Prepare release notes
       if: github.ref == 'refs/heads/master' # this should not run on PR builds
@@ -198,13 +194,14 @@ jobs:
         distribution: 'temurin'
         java-version: 21
     - name: Restore dependencies cache
-      uses: ./.github/actions/restore-deps-cache
+      uses: ./.github/actions/deps-cache
     - name: Check MiMa
       run: sbt -v mimaReportBinaryIssues
     - name: Upload dependencies cache delta
       if: ${{ !cancelled() }}
-      uses: ./.github/actions/upload-deps-delta
+      uses: ./.github/actions/deps-cache
       with:
+        mode: upload-delta
         name: mima
 
   codegen-sbt-plugin:
@@ -229,52 +226,27 @@ jobs:
         distribution: 'temurin'
         java-version: ${{ matrix.java }}
     - name: Restore dependencies cache
-      uses: ./.github/actions/restore-deps-cache
+      uses: ./.github/actions/deps-cache
     - name: Test the sbt 1 and sbt 2 plugins
       run: sbt -v "openapiCodegenSbt2_12/scripted ; openapiCodegenSbt/scripted"
     - name: Upload dependencies cache delta
       if: ${{ !cancelled() }}
-      uses: ./.github/actions/upload-deps-delta
+      uses: ./.github/actions/deps-cache
       with:
+        mode: upload-delta
         name: codegen-${{ matrix.java }}
 
-  # On master, saves a new dependencies cache: the latest one, plus the files that the other jobs downloaded. The jobs
-  # don't save caches themselves: each would contain only its own downloads, and the ~2GB entries would evict master's
-  # cache (other branches can't use each other's caches anyway).
   save-deps-cache:
     needs: [ci, mima, codegen-sbt-plugin]
     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-24.04
     steps:
-    - name: Download dependencies cache deltas
-      uses: actions/download-artifact@v8
-      with:
-        pattern: deps-delta-*
-        path: ${{ runner.temp }}/deps-delta
-        merge-multiple: true
-    - name: Check for new files
-      id: delta
-      run: |
-        if compgen -G "$RUNNER_TEMP/deps-delta/*.tar" > /dev/null; then
-          echo "found=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "No new files, not saving the cache"
-        fi
     - name: Checkout
-      if: steps.delta.outputs.found == 'true'
       uses: actions/checkout@v7
-    - name: Restore dependencies cache
-      if: steps.delta.outputs.found == 'true'
-      uses: ./.github/actions/restore-deps-cache
-    - name: Add new files
-      if: steps.delta.outputs.found == 'true'
-      run: for f in "$RUNNER_TEMP"/deps-delta/*.tar; do tar -C "$HOME" -xf "$f"; done
     - name: Save dependencies cache
-      if: steps.delta.outputs.found == 'true'
-      uses: actions/cache/save@v6
+      uses: ./.github/actions/deps-cache
       with:
-        path: ${{ env.DEPS_CACHE_PATHS }}
-        key: ${{ env.DEPS_CACHE_KEY_PREFIX }}${{ github.run_id }}-${{ github.run_attempt }}
+        mode: save
 
   publish:
     name: Publish release
@@ -294,7 +266,7 @@ jobs:
           distribution: 'temurin'
           java-version: ${{ matrix.java }}
       - name: Restore dependencies cache
-        uses: ./.github/actions/restore-deps-cache
+        uses: ./.github/actions/deps-cache
       - name: Install libidn2-dev libcurl3-dev
         if: matrix.java == '17'
         run: |
