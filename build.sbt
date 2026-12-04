@@ -2207,8 +2207,8 @@ lazy val openapiCodegenCore: ProjectMatrix = (projectMatrix in file("openapi-cod
       }
     },
     libraryDependencies ++= Seq(
-      "com.beachape" %% "enumeratum" % "1.9.8" % Test,
-      "com.beachape" %% "enumeratum-circe" % "1.9.8" % Test,
+      "com.beachape" %% "enumeratum" % "1.9.9" % Test,
+      "com.beachape" %% "enumeratum-circe" % "1.9.9" % Test,
       "io.circe" %% "circe-core" % Versions.circe,
       "io.circe" %% "circe-generic" % Versions.circe,
       "io.circe" %% "circe-yaml" % Versions.circeYaml,

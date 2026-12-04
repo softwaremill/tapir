@@ -11,7 +11,7 @@ val tapirVersion = "1.13.31"
 libraryDependencies ++= Seq(
   "com.softwaremill.sttp.tapir" %% "tapir-json-circe" % tapirVersion,
   "com.softwaremill.sttp.tapir" %% "tapir-openapi-docs" % tapirVersion,
-  "com.beachape" %% "enumeratum-circe" % "1.9.8",
+  "com.beachape" %% "enumeratum-circe" % "1.9.9",
   "com.softwaremill.sttp.apispec" %% "openapi-circe-yaml" % "0.11.0"
 )
 
@@ -34,7 +34,7 @@ TaskKey[Unit]("check") := {
   }
 
   Seq(
-    "TapirGeneratedEndpoints.scala" -> "Expected.scala.txt",
+    "TapirGeneratedEndpoints.scala" -> "Expected.scala.txt"
   ).foreach { case (generated, expected) => check(generated, expected) }
   ()
 }
