@@ -13,12 +13,6 @@ permissions:
 env:
   # .sbtopts specifies 8g, which is needed to import into IntelliJ, but on GH that exceeds the maximum available memory
   SBT_OPTS: -Xms4g -Xmx4g
-  # identifies our Maven Central traffic (https://central.sonatype.org/faq/429-tooling-provider/), instead of the shared
-  # coursier agent. _JAVA_OPTIONS reaches every JVM, incl. scripted's nested sbt; unlike JAVA_TOOL_OPTIONS, the sbt
-  # runner script doesn't split it on spaces. Keep in sync with dependency-graph.yml.
-  _JAVA_OPTIONS: >-
-    '-Dsbt.http.agent=tapir-ci/1.0 (+https://github.com/softwaremill/tapir; ci) sbt'
-    '-Dcoursier.http.agent=tapir-ci/1.0 (+https://github.com/softwaremill/tapir; ci) scala-cli'
 jobs:
   ci:
     # run on 1) push (except bot branches, see `on.push`), 2) external PRs, 3) steward & dependabot PRs

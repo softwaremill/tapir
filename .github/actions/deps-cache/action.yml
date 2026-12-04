@@ -8,7 +8,8 @@ description: >
 inputs:
   mode:
     description: >
-      `restore`: restores the latest cache saved on master.
+      `restore`: restores the latest cache saved on master, and sets the user agent for Maven Central downloads of the
+      next steps; use after setup-sbt.
       `upload-delta`: on master, uploads the files the job added since `restore`; does nothing on other branches.
       `save`: adds the files uploaded by all jobs of this run to the latest cache, and saves it as a new entry; does
       nothing if there are no such files.
@@ -54,6 +55,16 @@ runs:
       path: ${{ steps.config.outputs.paths }}
       key: ${{ steps.config.outputs.key-prefix }}
       restore-keys: ${{ steps.config.outputs.key-prefix }}
+  - name: Set the user agent
+    if: inputs.mode == 'restore'
+    shell: bash
+    # Identifies our Maven Central traffic (https://central.sonatype.org/faq/429-tooling-provider/), instead of the
+    # shared coursier agent, for sbt (`sbt.http.agent`) and scala-cli (`coursier.http.agent`). _JAVA_OPTIONS reaches
+    # every JVM, incl. scripted's nested sbt; unlike JAVA_TOOL_OPTIONS, the sbt runner script doesn't split it on spaces.
+    # Set here, after setup-sbt: JVMs print it in `java -version`, which setup-sbt uses for its cache key.
+    run: |
+      agent='tapir-ci/1.0 (+https://github.com/softwaremill/tapir; ci)'
+      echo "_JAVA_OPTIONS='-Dsbt.http.agent=$agent sbt' '-Dcoursier.http.agent=$agent scala-cli'" >> "$GITHUB_ENV"
   - name: Record the restored files
     if: inputs.mode == 'restore'
     shell: bash
