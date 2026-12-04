@@ -65,7 +65,7 @@ object Versions {
   val openTelemetry = "1.68.0"
   val openTelemetrySemconvVersion = "1.45.0"
   val mockServer = "7.0.0"
-  val dogstatsdClient = "4.4.5"
+  val dogstatsdClient = "4.4.6"
   val nettyAll = "4.2.21.Final"
   val logback = "1.6.8"
   val slf4j = "2.0.20"
