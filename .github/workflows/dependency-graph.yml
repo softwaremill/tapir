@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write # needed to submit the dependency graph
 
+env:
+  # see ci.yml
+  _JAVA_OPTIONS: >-
+    '-Dsbt.http.agent=tapir-ci/1.0 (+https://github.com/softwaremill/tapir; ci) sbt'
+
 jobs:
   update-graph:
     name: Update Dependency Graph
