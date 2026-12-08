@@ -80,7 +80,10 @@ jobs:
       if: matrix.java == '21'
       run: echo "ONLY_LOOM=1" >> $GITHUB_ENV
     - name: Compile
-      run: sbt -v "compileScoped ${{ matrix.scala-version }} ${{ matrix.target-platform }}"
+      # sometimes the sbt server doesn't start within sbtn's 300s timeout ("failed to connect to server")
+      run: |
+        .github/scripts/run-with-thread-dumps.sh compile-output.log 120 \
+          sbt -v "compileScoped ${{ matrix.scala-version }} ${{ matrix.target-platform }}"
     - name: Compile core & server-core with next Scala 3
       if: matrix.scala-version == '3' && matrix.target-platform == 'JVM' && matrix.java == '21'
       env:
@@ -101,14 +104,8 @@ jobs:
     - name: Verify that examples compile using Scala CLI
       if: matrix.target-platform == 'JVM' && matrix.java == '21' && matrix.scala-version == '3'
       timeout-minutes: 15
-      run: |
-        # sometimes hangs with no output, before sbtn connects to the sbt server
-        .github/scripts/thread-dump-watchdog.sh scala-cli-output.log 120 &
-        WATCHDOG_PID=$!
-        sbt -v examples/verifyExamplesCompileUsingScalaCli 2>&1 | tee scala-cli-output.log
-        SBT_EXIT_CODE=${PIPESTATUS[0]}
-        kill $WATCHDOG_PID 2>/dev/null || true
-        exit $SBT_EXIT_CODE
+      # sometimes hangs with no output, before sbtn connects to the sbt server
+      run: .github/scripts/run-with-thread-dumps.sh scala-cli-output.log 120 sbt -v examples/verifyExamplesCompileUsingScalaCli
     - name: Test
       if: matrix.target-platform != 'JS'
       uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v3, specifically v4.0.0
@@ -121,12 +118,8 @@ jobs:
         # storing the output to verify it in the next step
         command: |
           # the test run sometimes hangs silently (a stuck test or a wedged shutdown)
-          .github/scripts/thread-dump-watchdog.sh output.log 240 &
-          WATCHDOG_PID=$!
-          sbt -v "testScoped ${{ matrix.scala-version }} ${{ matrix.target-platform }}" 2>&1 | tee output.log
-          SBT_EXIT_CODE=${PIPESTATUS[0]}
-          kill $WATCHDOG_PID 2>/dev/null || true
-          exit $SBT_EXIT_CODE
+          .github/scripts/run-with-thread-dumps.sh output.log 240 \
+            sbt -v "testScoped ${{ matrix.scala-version }} ${{ matrix.target-platform }}"
     - name: Upload thread dumps (if hang occurred)
       if: always()
       uses: actions/upload-artifact@v7
@@ -198,7 +191,15 @@ jobs:
     - name: Restore dependencies cache
       uses: ./.github/actions/deps-cache
     - name: Check MiMa
-      run: sbt -v mimaReportBinaryIssues
+      # sometimes the sbt server doesn't start within sbtn's 300s timeout ("failed to connect to server")
+      run: .github/scripts/run-with-thread-dumps.sh mima-output.log 120 sbt -v mimaReportBinaryIssues
+    - name: Upload thread dumps (if hang occurred)
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: thread-dumps-mima
+        path: thread-dumps.log
+        if-no-files-found: ignore
     - name: Upload dependencies cache delta
       if: ${{ !cancelled() }}
       uses: ./.github/actions/deps-cache
@@ -230,7 +231,17 @@ jobs:
     - name: Restore dependencies cache
       uses: ./.github/actions/deps-cache
     - name: Test the sbt 1 and sbt 2 plugins
-      run: sbt -v "openapiCodegenSbt2_12/scripted ; openapiCodegenSbt/scripted"
+      # sometimes the sbt server doesn't start within sbtn's 300s timeout ("failed to connect to server")
+      run: |
+        .github/scripts/run-with-thread-dumps.sh scripted-output.log 120 \
+          sbt -v "openapiCodegenSbt2_12/scripted ; openapiCodegenSbt/scripted"
+    - name: Upload thread dumps (if hang occurred)
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: thread-dumps-codegen-${{ matrix.java }}
+        path: thread-dumps.log
+        if-no-files-found: ignore
     - name: Upload dependencies cache delta
       if: ${{ !cancelled() }}
       uses: ./.github/actions/deps-cache
