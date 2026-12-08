@@ -2217,7 +2217,7 @@ lazy val openapiCodegenCore: ProjectMatrix = (projectMatrix in file("openapi-cod
       scalaTestPlusScalaCheck.value % Test,
       "com.47deg" %% "scalacheck-toolbox-datetime" % "0.7.0" % Test,
       "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-core" % "2.38.16" % Test,
-      "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-macros" % "2.43.0" % Provided
+      "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-macros" % "2.45.0" % Provided
     )
   )
   .dependsOn(core % Test, circeJson % Test, jsoniterScala % Test, zioJson % Test)
@@ -2359,9 +2359,6 @@ lazy val documentation: ProjectMatrix = (projectMatrix in file("generated-doc"))
     name := "doc",
     // Force upickle3 to match picklerJson's dependency and avoid version conflict
     dependencyOverrides += "com.lihaoyi" %% "upickle" % Versions.upickle3,
-    // mdoc 2.9.3 pulls sourcecode_2.13 through scalameta_2.13; sourcecode_3 is already on the classpath
-    // (https://github.com/scalameta/mdoc/issues/1172)
-    excludeDependencies += "com.lihaoyi" % "sourcecode_2.13",
     libraryDependencies ++= Seq(
       "org.playframework" %% "play-netty-server" % Versions.playServer,
       "org.http4s" %% "http4s-ember-server" % Versions.http4s,
