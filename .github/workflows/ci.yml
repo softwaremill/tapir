@@ -319,7 +319,9 @@ jobs:
     if: github.event.pull_request.user.login == 'softwaremill-ci'
     needs: [ ci, codegen-sbt-plugin, mima, label ]
     uses: softwaremill/github-actions-workflows/.github/workflows/auto-merge.yml@main
-    secrets: inherit
+    secrets:
+      # merges with the default GITHUB_TOKEN don't trigger the master build, which saves the dependencies cache
+      github-token: ${{ secrets.SOFTWAREMILL_CI_PR_TOKEN }}
 
   auto-merge-dependabot:
     # only for PRs by dependabot[bot]
