@@ -69,6 +69,6 @@ object Versions {
   val nettyAll = "4.2.21.Final"
   val logback = "1.6.8"
   val slf4j = "2.0.20"
-  val jsoniter = "2.43.0"
+  val jsoniter = "2.45.0"
   val otel4s = "1.2.0"
 }
