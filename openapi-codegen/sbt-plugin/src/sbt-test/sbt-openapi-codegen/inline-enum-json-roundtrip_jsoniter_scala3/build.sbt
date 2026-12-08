@@ -9,10 +9,11 @@ lazy val root = (project in file("."))
     openapiGenerateEndpointTypes := true
   )
 
+val jsoniterScalaVersion = "2.45.0"
 val tapirVersion = "1.11.16"
 libraryDependencies ++= Seq(
   "com.softwaremill.sttp.tapir" %% "tapir-jsoniter-scala" % tapirVersion,
-  "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-core" % "2.38.16",
-  "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-macros" % "2.45.0" % "compile-internal",
+  "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-core" % jsoniterScalaVersion,
+  "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-macros" % jsoniterScalaVersion % "compile-internal",
   "org.scalatest" %% "scalatest" % "3.2.19" % Test
 )
