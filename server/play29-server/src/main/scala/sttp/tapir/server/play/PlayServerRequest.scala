@@ -6,6 +6,7 @@ import sttp.model.{Header, Method, QueryParams, Uri}
 import sttp.tapir.{AttributeKey, AttributeMap}
 import sttp.tapir.model.{ConnectionInfo, ServerRequest}
 
+import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
 import scala.collection.immutable._
 
@@ -17,7 +18,8 @@ private[play] case class PlayServerRequest(
   override lazy val method: Method = Method(requestHeader.method.toUpperCase)
   override def protocol: String = requestHeader.version
   override lazy val uri: Uri = Uri.unsafeParse(requestHeader.uri)
-  override lazy val connectionInfo: ConnectionInfo = ConnectionInfo(None, None, Some(requestHeader.secure))
+  override lazy val connectionInfo: ConnectionInfo =
+    ConnectionInfo(None, Some(new InetSocketAddress(requestHeader.connection.remoteAddress, 0)), Some(requestHeader.secure))
   override lazy val headers: Seq[Header] = requestHeader.headers.headers.map { case (k, v) => Header(k, v) }.toList
   override lazy val queryParameters: QueryParams = QueryParams.fromMultiMap(requestHeader.queryString)
   override lazy val pathSegments: List[String] = {
