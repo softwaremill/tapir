@@ -248,5 +248,119 @@ class RootGeneratorSpec extends CompileCheckTestBase {
     packageFile._2 should include("package object models")
   }
 
+  private val inlineDeclarationsYaml =
+    """openapi: 3.1.0
+      |info:
+      |  title: inline declarations
+      |  version: '1.0'
+      |paths:
+      |  /configs:
+      |    post:
+      |      operationId: createConfig
+      |      requestBody:
+      |        required: true
+      |        content:
+      |          application/json:
+      |            schema:
+      |              type: object
+      |              required:
+      |                - name
+      |                - credentials
+      |              properties:
+      |                name:
+      |                  type: string
+      |                credentials:
+      |                  oneOf:
+      |                    - $ref: '#/components/schemas/ApiKeyCredentials'
+      |                    - $ref: '#/components/schemas/BasicAuthCredentials'
+      |                  discriminator:
+      |                    propertyName: type
+      |                    mapping:
+      |                      apiKey: '#/components/schemas/ApiKeyCredentials'
+      |                      basicAuth: '#/components/schemas/BasicAuthCredentials'
+      |                metadata:
+      |                  type: object
+      |                  properties:
+      |                    origin:
+      |                      type: string
+      |      responses:
+      |        '200':
+      |          description: the configs
+      |          content:
+      |            application/json:
+      |              schema:
+      |                type: object
+      |                required:
+      |                  - configs
+      |                properties:
+      |                  configs:
+      |                    type: array
+      |                    items:
+      |                      $ref: '#/components/schemas/Config'
+      |components:
+      |  schemas:
+      |    Config:
+      |      type: object
+      |      required:
+      |        - name
+      |      properties:
+      |        name:
+      |          type: string
+      |        status:
+      |          type: string
+      |          enum:
+      |            - active
+      |            - disabled
+      |    ApiKeyCredentials:
+      |      type: object
+      |      required:
+      |        - type
+      |        - apiKey
+      |      properties:
+      |        type:
+      |          type: string
+      |          enum:
+      |            - apiKey
+      |        apiKey:
+      |          type: string
+      |    BasicAuthCredentials:
+      |      type: object
+      |      required:
+      |        - type
+      |        - username
+      |      properties:
+      |        type:
+      |          type: string
+      |          enum:
+      |            - basicAuth
+      |        username:
+      |          type: string
+      |""".stripMargin
+
+  def testInlineDeclarations(jsonSerdeLib: String) = {
+    it should s"generate named types for schemas that are declared inline using $jsonSerdeLib serdes" in {
+      val doc = TestHelpers.parseYamlDocument(inlineDeclarationsYaml).fold(err => fail(err.getMessage), identity)
+      val generated = gen(doc, useHeadTagForObjectNames = false, jsonSerdeLib = jsonSerdeLib)
+
+      // the bodies of the request and response are objects with properties which aren't simple types
+      generated should include("jsonBody[CreateConfigRequest]")
+      generated should include("jsonBody[CreateConfigResponse]")
+      generated should include("case class CreateConfigRequest (")
+      generated should include("case class CreateConfigRequestMetadata (")
+      generated should include("case class CreateConfigResponse (")
+      generated should include("configs: Seq[Config]")
+      // a oneOf declared on a property
+      generated should include("sealed trait CreateConfigRequestCredentials")
+      generated should include("credentials: CreateConfigRequestCredentials")
+      // an enum declared on a property, including on the property which discriminates between the variants of a oneOf
+      generated should include("status: Option[ConfigStatus] = None")
+      generated should include("ConfigStatus")
+      generated should include("ApiKeyCredentialsType")
+      generated should include("""def `type`: String = "apiKey"""")
+      generated.shouldCompile()
+    }
+  }
+
   Seq("circe", "jsoniter", "zio") foreach testJsonLib
+  Seq("circe", "jsoniter") foreach testInlineDeclarations
 }

@@ -3,7 +3,7 @@ package sttp.tapir.sbt
 import sbt._
 import Keys._
 import sbt.nio.Keys.fileInputs
-import sttp.tapir.codegen.OpenApiInputParser
+import sttp.tapir.codegen.{InlineSchemaHoister, OpenApiInputParser}
 import sttp.tapir.codegen.dedup.{GenerationMeta, PackageReuseContext}
 import sttp.tapir.codegen.openapi.models.OpenapiModels.OpenapiDocument
 
@@ -89,7 +89,9 @@ object OpenapiCodegenPlugin extends AutoPlugin {
   private def codegen(c: OpenApiConfiguration, srcDir: File, sv: String): Seq[File] = {
     val packageToFile = packageFileMapping(c)
     val parsedDocs = packageToFile.map { case (pkg, file) =>
-      pkg -> OpenApiInputParser.parse(file).fold(err => throw new RuntimeException(err.getMessage), identity).resolveAllOfSchemas
+      // normalised here, rather than left to the generator, so that schemas declared inline are also considered for reuse between packages
+      val parsed = OpenApiInputParser.parse(file).fold(err => throw new RuntimeException(err.getMessage), identity)
+      pkg -> InlineSchemaHoister.hoist(parsed.resolveAllOfSchemas)
     }
     val generationOrder = topologicalSort(packageToFile.keys.toSeq, c.packageDependencies)
 

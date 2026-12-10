@@ -190,6 +190,22 @@ none
 ===================== ========================================================================================
 ```
 
+### Inline schemas
+
+Objects, enums and `oneOf`s don't have to be declared under `components/schemas`. They may also be declared inline: as
+a property of another schema, as the items of an array or the values of a map, or as the body of a request or response.
+A type is generated for each such declaration, named after the place it was declared:
+
+- a property `bar` of the schema `Foo` is named `FooBar`
+- the items of an array, or the values of a map, are named for the array or map with the suffix `Item` (e.g.
+  `FooBarItem`)
+- the body of a request is named for the endpoint with the suffix `Request` (e.g. `PostFooRequest`)
+- the body of a response is named for the endpoint with the suffix `Response`, or `Err` for an error response. If the
+  responses of an endpoint declare differing inline schemas, the status code is appended (e.g. `GetFooResponse201`)
+
+If the name is already taken by a different schema then generation fails, and one of the two needs to be given a name
+of its own under `components/schemas`.
+
 ### Limitations
 
 Currently, string-like enums in Scala 2 depend upon the enumeratum library (`"com.beachape" %% "enumeratum"`).

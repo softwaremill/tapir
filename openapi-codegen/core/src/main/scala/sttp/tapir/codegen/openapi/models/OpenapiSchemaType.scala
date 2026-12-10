@@ -135,10 +135,12 @@ object OpenapiSchemaType {
       nullable: Boolean
   ) extends OpenapiSchemaSimpleType
 
+  // `nullable` cannot be declared alongside a `$ref` in an openapi document. It is only set for references which stand in for a schema
+  // that was declared inline (see InlineSchemaHoister), where the nullability of the declaration applies to the place it was declared.
   case class OpenapiSchemaRef(
-      name: String
+      name: String,
+      nullable: Boolean = false
   ) extends OpenapiSchemaSimpleType {
-    val nullable = false
     def isSchema: Boolean = name.startsWith("#/components/schemas/")
     def stripped: String = name.stripPrefix("#/components/schemas/")
     def maybeResolved(doc: OpenapiDocument): Option[OpenapiAnnotatedSchema] =
