@@ -41,7 +41,7 @@ class ValidationGeneratorSpec extends CompileCheckTestBase {
 
   it should "generate validators for optional numeric parameters" in {
     val doc = TestHelpers.parseYamlDocument(optionalNumericParamsYaml).fold(err => fail(err.getMessage), identity)
-    val generated = RootGenerator
+    val files = RootGenerator
       .generateObjects(
         doc,
         "sttp.tapir.generated",
@@ -60,7 +60,8 @@ class ValidationGeneratorSpec extends CompileCheckTestBase {
         seperateFilesForModels = false,
         alwaysGenerateParamSupport = false
       )
-      .allFiles("TapirGeneratedEndpoints")
+      .allFiles
+    val generated = files("TapirGeneratedEndpoints")
 
     // `Validator.min` takes an implicit `Numeric`, so it has to be applied explicitly to the content of the option
     generated should include("ot.map(Validator.min[Int](0, exclusive = false).apply(_))")
@@ -69,6 +70,7 @@ class ValidationGeneratorSpec extends CompileCheckTestBase {
     )
     // a required parameter is validated directly
     generated should include("""query[Int]("limit").validate(Validator.min(1, exclusive = false))""")
-    generated.shouldCompile()
+    // the endpoints import the schemas, so these need to be compiled together
+    (files("TapirGeneratedEndpointsSchemas") + "\n" + generated).shouldCompile()
   }
 }
