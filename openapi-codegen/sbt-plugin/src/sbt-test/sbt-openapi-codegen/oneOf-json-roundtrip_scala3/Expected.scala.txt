@@ -8,7 +8,7 @@ object TapirGeneratedEndpoints {
   import sttp.tapir.generic.auto._
   import sttp.tapir.json.circe._
   import io.circe.generic.semiauto._
-
+  
   import sttp.tapir.generated.TapirGeneratedEndpointsJsonSerdes._
   import TapirGeneratedEndpointsSchemas._
 
@@ -18,8 +18,8 @@ object TapirGeneratedEndpoints {
   sealed trait Basic_or_Bearer_SecurityIn
   case class BasicSecurityIn(value: UsernamePassword) extends Basic_or_Bearer_SecurityIn
   case class BearerSecurityIn(value: String) extends Basic_or_Bearer_SecurityIn
-
-
+  
+  
   case class CommaSeparatedValues[T](values: List[T])
   case class ExplodedValues[T](values: List[T])
   trait ExtraParamSupport[T] {
@@ -87,11 +87,19 @@ object TapirGeneratedEndpoints {
   sealed trait ADTWithDiscriminatorNoMapping
   sealed trait ADTWithoutDiscriminator
   sealed trait AnyObjectWithInlineEnum
-
+  
   type ListType = List[String]
-
+  
   enum AnEnum derives org.latestbit.circe.adt.codec.JsonTaggedAdt.PureCodec {
     case Foo, Bar, Baz
+  }
+  
+  enum ObjectWithInlineEnum2InlineEnum derives org.latestbit.circe.adt.codec.JsonTaggedAdt.PureCodec {
+    case bar1, bar2
+  }
+  
+  enum ObjectWithInlineEnumInlineEnum derives org.latestbit.circe.adt.codec.JsonTaggedAdt.PureCodec {
+    case foo1, foo2, foo3, foo4
   }
   case class NotNullableThingy (
     uuid: java.util.UUID
@@ -100,17 +108,21 @@ object TapirGeneratedEndpoints {
     id: java.util.UUID,
     inlineEnum: ObjectWithInlineEnumInlineEnum
   ) extends AnyObjectWithInlineEnum
-
-  enum ObjectWithInlineEnumInlineEnum derives org.latestbit.circe.adt.codec.JsonTaggedAdt.PureCodec {
-    case foo1, foo2, foo3, foo4
-  }
   case class ObjectWithInlineEnum2 (
     inlineEnum: ObjectWithInlineEnum2InlineEnum
   ) extends AnyObjectWithInlineEnum
-
-  enum ObjectWithInlineEnum2InlineEnum derives org.latestbit.circe.adt.codec.JsonTaggedAdt.PureCodec {
-    case bar1, bar2
-  }
+  case class PostInlineSimpleObjectRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutInlineSimpleObjectRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutInlineSimpleObjectResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
   case class SubtypeWithD1 (
     s: String,
     i: Option[Int] = None,
@@ -139,24 +151,9 @@ object TapirGeneratedEndpoints {
   sealed trait StatusCodeDisambig
   sealed trait GetInlineSimpleObjectResponseCode extends StatusCodeDisambig
   sealed trait GetInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
-
-  case class PutInlineSimpleObjectRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PutInlineSimpleObjectResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   sealed trait PutInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
-
-  case class PostInlineSimpleObjectRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   sealed trait DeleteInlineSimpleObjectResponseCode extends StatusCodeDisambig
   sealed trait DeleteInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
-
   case object StatusCodeDisambig200
     extends DeleteInlineSimpleObjectResponseCode
     with GetInlineSimpleObjectResponseCode
@@ -182,7 +179,7 @@ object TapirGeneratedEndpoints {
       .in(("adt" / "test"))
       .in(jsonBody[ADTWithoutDiscriminator].description("Update an existent user in the store"))
       .out(jsonBody[ADTWithoutDiscriminator].description("successful operation"))
-
+  
   type PostAdtTestEndpoint = Endpoint[Unit, ADTWithDiscriminatorNoMapping, Unit, ADTWithDiscriminator, Any]
   lazy val postAdtTest: PostAdtTestEndpoint =
     endpoint
@@ -190,7 +187,7 @@ object TapirGeneratedEndpoints {
       .in(("adt" / "test"))
       .in(jsonBody[ADTWithDiscriminatorNoMapping].description("Update an existent user in the store"))
       .out(jsonBody[ADTWithDiscriminator].description("successful operation"))
-
+  
   type PostInlineEnumTestEndpoint = Endpoint[Unit, (PostInlineEnumTestQueryEnum, Option[PostInlineEnumTestQueryOptEnum], List[PostInlineEnumTestQuerySeqEnum], List[PostInlineEnumTestQueryOptSeqEnum], ObjectWithInlineEnum), Unit, Unit, Any]
   lazy val postInlineEnumTest: PostInlineEnumTestEndpoint =
     endpoint
@@ -202,7 +199,7 @@ object TapirGeneratedEndpoints {
       .in(query[ExplodedValues[PostInlineEnumTestQueryOptSeqEnum]]("query-opt-seq-enum").map(_.values)(ExplodedValues(_)).description("An optional sequence of enums, inline, in a query string"))
       .in(jsonBody[ObjectWithInlineEnum].description("Check inline enums"))
       .out(statusCode(sttp.model.StatusCode(204)).description("No Content"))
-
+  
   object PostInlineEnumTestQueryEnum {
     given enumCodecSupportPostInlineEnumTestQueryEnum: ExtraParamSupport[PostInlineEnumTestQueryEnum] =
       extraCodecSupport[PostInlineEnumTestQueryEnum]
@@ -210,7 +207,7 @@ object TapirGeneratedEndpoints {
   enum PostInlineEnumTestQueryEnum derives enumextensions.EnumMirror {
     case bar1, bar2, bar3
   }
-
+  
   object PostInlineEnumTestQueryOptEnum {
     given enumCodecSupportPostInlineEnumTestQueryOptEnum: ExtraParamSupport[PostInlineEnumTestQueryOptEnum] =
       extraCodecSupport[PostInlineEnumTestQueryOptEnum]
@@ -218,7 +215,7 @@ object TapirGeneratedEndpoints {
   enum PostInlineEnumTestQueryOptEnum derives enumextensions.EnumMirror {
     case bar1, bar2, bar3
   }
-
+  
   object PostInlineEnumTestQuerySeqEnum {
     given enumCodecSupportPostInlineEnumTestQuerySeqEnum: ExtraParamSupport[PostInlineEnumTestQuerySeqEnum] =
       extraCodecSupport[PostInlineEnumTestQuerySeqEnum]
@@ -226,7 +223,7 @@ object TapirGeneratedEndpoints {
   enum PostInlineEnumTestQuerySeqEnum derives enumextensions.EnumMirror {
     case baz1, baz2, baz3
   }
-
+  
   object PostInlineEnumTestQueryOptSeqEnum {
     given enumCodecSupportPostInlineEnumTestQueryOptSeqEnum: ExtraParamSupport[PostInlineEnumTestQueryOptSeqEnum] =
       extraCodecSupport[PostInlineEnumTestQueryOptSeqEnum]
@@ -234,7 +231,7 @@ object TapirGeneratedEndpoints {
   enum PostInlineEnumTestQueryOptSeqEnum derives enumextensions.EnumMirror {
     case baz1, baz2, baz3
   }
-
+  
   type GetOneofOptionTestEndpoint = Endpoint[Unit, Unit, Unit, Option[AnyObjectWithInlineEnum], Any]
   lazy val getOneofOptionTest: GetOneofOptionTestEndpoint =
     endpoint
@@ -244,7 +241,7 @@ object TapirGeneratedEndpoints {
         oneOfVariantSingletonMatcher(sttp.model.StatusCode(204), emptyOutput.description("No response"))(None),
         oneOfVariantValueMatcher(sttp.model.StatusCode(200), jsonBody[Option[ObjectWithInlineEnum]].description("An object")){ case Some(_: ObjectWithInlineEnum) => true },
         oneOfVariantValueMatcher(sttp.model.StatusCode(201), jsonBody[Option[ObjectWithInlineEnum2]].description("Another object")){ case Some(_: ObjectWithInlineEnum2) => true }))
-
+  
   type GetInlineSimpleObjectEndpoint = Endpoint[Unit, Unit, (Array[Byte], GetInlineSimpleObjectResponseErrCode), GetInlineSimpleObjectResponseCode, Any]
   lazy val getInlineSimpleObject: GetInlineSimpleObjectEndpoint =
     endpoint
@@ -256,7 +253,7 @@ object TapirGeneratedEndpoints {
       .out(oneOf[GetInlineSimpleObjectResponseCode](
         oneOfVariantValueMatcher(sttp.model.StatusCode(200), emptyOutput.description("empty response 1").and(emptyOutputAs(StatusCodeDisambig200))){ case StatusCodeDisambig200 => true},
         oneOfVariantValueMatcher(sttp.model.StatusCode(201), emptyOutput.description("empty response 2").and(emptyOutputAs(StatusCodeDisambig201))){ case StatusCodeDisambig201 => true}))
-
+  
   type PutInlineSimpleObjectEndpoint = Endpoint[Basic_or_Bearer_SecurityIn, PutInlineSimpleObjectRequest, (Array[Byte], PutInlineSimpleObjectResponseErrCode), PutInlineSimpleObjectResponse, Any]
   lazy val putInlineSimpleObject: PutInlineSimpleObjectEndpoint =
     endpoint
@@ -279,14 +276,14 @@ object TapirGeneratedEndpoints {
         oneOfVariantValueMatcher(sttp.model.StatusCode(400), rawBinaryBody(sttp.tapir.RawBodyType.ByteArrayBody).description("application/octet-stream in error position").and(emptyOutputAs(StatusCodeDisambig400))){ case (_: Array[Byte], StatusCodeDisambig400) => true },
         oneOfVariantValueMatcher(sttp.model.StatusCode(401), rawBinaryBody(sttp.tapir.RawBodyType.ByteArrayBody).description("application/octet-stream in error position 2").and(emptyOutputAs(StatusCodeDisambig401))){ case (_: Array[Byte], StatusCodeDisambig401) => true }))
       .out(multipartBody[PutInlineSimpleObjectResponse].description("An object"))
-
+  
   type PostInlineSimpleObjectEndpoint = Endpoint[Unit, Option[PostInlineSimpleObjectRequest], Unit, Unit, Any]
   lazy val postInlineSimpleObject: PostInlineSimpleObjectEndpoint =
     endpoint
       .post
       .in(("inline" / "simple" / "object"))
       .in(jsonBody[Option[PostInlineSimpleObjectRequest]])
-
+  
   type DeleteInlineSimpleObjectEndpoint = Endpoint[Unit, Unit, DeleteInlineSimpleObjectResponseErrCode, DeleteInlineSimpleObjectResponseCode, Any]
   lazy val deleteInlineSimpleObject: DeleteInlineSimpleObjectEndpoint =
     endpoint
@@ -298,7 +295,7 @@ object TapirGeneratedEndpoints {
       .out(oneOf[DeleteInlineSimpleObjectResponseCode](
         oneOfVariantValueMatcher(sttp.model.StatusCode(200), emptyOutput.description("empty response 1").and(emptyOutputAs(StatusCodeDisambig200))){ case StatusCodeDisambig200 => true},
         oneOfVariantValueMatcher(sttp.model.StatusCode(201), emptyOutput.description("empty response 2").and(emptyOutputAs(StatusCodeDisambig201))){ case StatusCodeDisambig201 => true}))
-
+  
   type PatchInlineSimpleObjectEndpoint = Endpoint[Unit, Option[ListType], ListType, ListType, Any]
   lazy val patchInlineSimpleObject: PatchInlineSimpleObjectEndpoint =
     endpoint
@@ -307,14 +304,14 @@ object TapirGeneratedEndpoints {
       .in(jsonBody[Option[ListType]].description("list type in"))
       .errorOut(jsonBody[ListType].description("list type error").and(statusCode(sttp.model.StatusCode(400))))
       .out(jsonBody[ListType].description("list type out"))
-
-
+  
+  
   lazy val generatedEndpoints = List(putAdtTest, postAdtTest, postInlineEnumTest, getOneofOptionTest, getInlineSimpleObject, putInlineSimpleObject, postInlineSimpleObject, deleteInlineSimpleObject, patchInlineSimpleObject)
-
-
+  
+  
   object Servers {
     import sttp.model.Uri.UriContext
-
+  
     /*
       These are the main endpoints.
       The environments are self-documenting!
@@ -347,6 +344,6 @@ object TapirGeneratedEndpoints {
       Locally
     */
     val `/`: sttp.model.Uri = uri"/"
-
+  
   }
 }

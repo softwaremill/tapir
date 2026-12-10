@@ -111,11 +111,43 @@ object TapirGeneratedEndpoints {
     case object Bar extends AnEnum
     case object Baz extends AnEnum
   }
+  
+  sealed trait ObjectWithInlineEnum2InlineEnum extends enumeratum.EnumEntry
+  object ObjectWithInlineEnum2InlineEnum extends enumeratum.Enum[ObjectWithInlineEnum2InlineEnum] with enumeratum.CirceEnum[ObjectWithInlineEnum2InlineEnum] {
+    val values = findValues
+    case object bar1 extends ObjectWithInlineEnum2InlineEnum
+    case object bar2 extends ObjectWithInlineEnum2InlineEnum
+  }
+  
+  sealed trait ObjectWithInlineEnumInlineEnum extends enumeratum.EnumEntry
+  object ObjectWithInlineEnumInlineEnum extends enumeratum.Enum[ObjectWithInlineEnumInlineEnum] with enumeratum.CirceEnum[ObjectWithInlineEnumInlineEnum] {
+    val values = findValues
+    case object foo1 extends ObjectWithInlineEnumInlineEnum
+    case object foo2 extends ObjectWithInlineEnumInlineEnum
+    case object foo3 extends ObjectWithInlineEnumInlineEnum
+    case object foo4 extends ObjectWithInlineEnumInlineEnum
+  }
   case class Abrdvark (
     b: Boolean
   )
   case class Acrdvark (
     c: Boolean
+  )
+  case class GetForceEagerRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class GetForceEagerResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class GetForceStreamingRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class GetForceStreamingResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
   )
   case class HasBar (
     bar: String
@@ -148,25 +180,73 @@ object TapirGeneratedEndpoints {
     id: java.util.UUID,
     inlineEnum: ObjectWithInlineEnumInlineEnum = ObjectWithInlineEnumInlineEnum.foo3
   ) extends AnyObjectWithInlineEnum
-  
-  sealed trait ObjectWithInlineEnumInlineEnum extends enumeratum.EnumEntry
-  object ObjectWithInlineEnumInlineEnum extends enumeratum.Enum[ObjectWithInlineEnumInlineEnum] with enumeratum.CirceEnum[ObjectWithInlineEnumInlineEnum] {
-    val values = findValues
-    case object foo1 extends ObjectWithInlineEnumInlineEnum
-    case object foo2 extends ObjectWithInlineEnumInlineEnum
-    case object foo3 extends ObjectWithInlineEnumInlineEnum
-    case object foo4 extends ObjectWithInlineEnumInlineEnum
-  }
   case class ObjectWithInlineEnum2 (
     inlineEnum: ObjectWithInlineEnum2InlineEnum
   ) extends AnyObjectWithInlineEnum
-  
-  sealed trait ObjectWithInlineEnum2InlineEnum extends enumeratum.EnumEntry
-  object ObjectWithInlineEnum2InlineEnum extends enumeratum.Enum[ObjectWithInlineEnum2InlineEnum] with enumeratum.CirceEnum[ObjectWithInlineEnum2InlineEnum] {
-    val values = findValues
-    case object bar1 extends ObjectWithInlineEnum2InlineEnum
-    case object bar2 extends ObjectWithInlineEnum2InlineEnum
-  }
+  case class PatchForceEagerRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PatchForceEagerResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PatchForceStreamingRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PatchForceStreamingResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PostForceEagerRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PostForceEagerResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PostForceStreamingRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PostForceStreamingResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PostInlineSimpleObjectRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PostInlineSimpleObjectResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutForceEagerRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutForceEagerResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutForceStreamingRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutForceStreamingResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutInlineSimpleObjectRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutInlineSimpleObjectResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
   case class SimpleError (
     message: String
   ) extends Error
@@ -261,35 +341,11 @@ object TapirGeneratedEndpoints {
   sealed trait PutHeadersTestsResponseHeader
   case class PutHeadersTestsResponseHeader200(`Content-Disposition`: String) extends PutHeadersTestsResponseHeader
   case object PutHeadersTestsResponseHeader204 extends PutHeadersTestsResponseHeader
-
+  
   sealed trait PostHeadersTestsResponseHeader
   case class PostHeadersTestsResponseHeader200(`Content-Disposition`: String) extends PostHeadersTestsResponseHeader
   case object PostHeadersTestsResponseHeader204 extends PostHeadersTestsResponseHeader
-
-  case class GetForceEagerRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PostForceEagerRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PostForceEagerResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PatchForceEagerResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class GetForceStreamingRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class GetForceStreamingResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
+  
   
   sealed trait GetForceStreamingBodyOut extends Product with java.io.Serializable {
     def `application/json`: () => GetForceStreamingResponse = () => throw new RuntimeException("Body for content type application/json not provided")
@@ -306,22 +362,6 @@ object TapirGeneratedEndpoints {
     override def `text/plain`: () => String = () => value
   }
   
-  case class PutForceStreamingRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PutForceStreamingResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PostForceStreamingRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PostForceStreamingResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   
   sealed trait PostForceStreamingBodyOut extends Product with java.io.Serializable {
     def `application/json`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => throw new RuntimeException("Body for content type application/json not provided")
@@ -338,14 +378,6 @@ object TapirGeneratedEndpoints {
     override def `text/plain`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => value
   }
   
-  case class PatchForceStreamingRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PatchForceStreamingResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   
   sealed trait PatchForceStreamingBodyOut extends Product with java.io.Serializable {
     def `application/json`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => throw new RuntimeException("Body for content type application/json not provided")
@@ -362,23 +394,7 @@ object TapirGeneratedEndpoints {
     override def `text/plain`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => value
   }
   
-  case class PutInlineSimpleObjectRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PutInlineSimpleObjectResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   sealed trait PutInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
-  case class PostInlineSimpleObjectRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PostInlineSimpleObjectResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   sealed trait DeleteInlineSimpleObjectResponseCode extends StatusCodeDisambig
   sealed trait DeleteInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
   case object StatusCodeDisambig200
@@ -612,7 +628,7 @@ object TapirGeneratedEndpoints {
       .in(("headers" / "tests"))
       .securityIn(auth.oauth2.implicitFlow("https://petstore3.swagger.io/oauth/authorize", None))
       .out(statusCode(sttp.model.StatusCode(302)).description("response").and(header[Option[String]]("foo").description("a description")))
-
+  
   type PutHeadersTestsEndpoint = Endpoint[String, Unit, Unit, (Option[String], PutHeadersTestsResponseHeader), Any]
   lazy val putHeadersTests: PutHeadersTestsEndpoint =
     endpoint
@@ -633,7 +649,7 @@ object TapirGeneratedEndpoints {
         oneOfVariantValueMatcher(sttp.model.StatusCode(200), EndpointIO.Body(RawBodyType.ByteArrayBody, Codec.id[Array[Byte], `application/pdfCodecFormat`](`application/pdfCodecFormat`(), Schema.schemaForByteArray), EndpointIO.Info.empty).map(Option(_))(_.orNull).description("Strict bin response with a header").and(header[String]("Content-Disposition").description("").map(PostHeadersTestsResponseHeader200(_))(_.`Content-Disposition`))){ case (Some(_: Array[Byte]), (_: PostHeadersTestsResponseHeader200)) => true },
         oneOfVariantValueMatcher(sttp.model.StatusCode(204), emptyOutputAs(None).description("Nothing to do").and(emptyOutputAs(PostHeadersTestsResponseHeader204))){ case (None, PostHeadersTestsResponseHeader204) => true}))
       .attribute[TapirCodegenDirectivesExtension](tapirCodegenDirectivesExtensionKey, Vector("force-resp-body-eager"))
-
+  
   type GetPatternRestrictedObjectEndpoint = Endpoint[String, (String, Option[String], String, Option[String], String), Unit, String, Any]
   lazy val getPatternRestrictedObject: GetPatternRestrictedObjectEndpoint =
     endpoint

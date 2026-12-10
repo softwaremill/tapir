@@ -8,6 +8,10 @@ object TapirGeneratedEndpointsSchemas {
   implicit lazy val abrdvarkTapirSchema: sttp.tapir.Schema[Abrdvark] = sttp.tapir.Schema.derived
   implicit lazy val acrdvarkTapirSchema: sttp.tapir.Schema[Acrdvark] = sttp.tapir.Schema.derived
   implicit lazy val anEnumTapirSchema: sttp.tapir.Schema[AnEnum] = sttp.tapir.Schema.derivedEnumeration.defaultStringBased
+  implicit lazy val getForceEagerRequestTapirSchema: sttp.tapir.Schema[GetForceEagerRequest] = sttp.tapir.Schema.derived
+  implicit lazy val getForceEagerResponseTapirSchema: sttp.tapir.Schema[GetForceEagerResponse] = sttp.tapir.Schema.derived
+  implicit lazy val getForceStreamingRequestTapirSchema: sttp.tapir.Schema[GetForceStreamingRequest] = sttp.tapir.Schema.derived
+  implicit lazy val getForceStreamingResponseTapirSchema: sttp.tapir.Schema[GetForceStreamingResponse] = sttp.tapir.Schema.derived
   implicit lazy val hasBarTapirSchema: sttp.tapir.Schema[HasBar] = sttp.tapir.Schema.derived
   implicit lazy val hasBazTapirSchema: sttp.tapir.Schema[HasBaz] = sttp.tapir.Schema.derived
   implicit lazy val hasFooTapirSchema: sttp.tapir.Schema[HasFoo] = sttp.tapir.Schema.derived
@@ -17,10 +21,24 @@ object TapirGeneratedEndpointsSchemas {
   implicit lazy val notNullableThingyTapirSchema: sttp.tapir.Schema[NotNullableThingy] = sttp.tapir.Schema.derived
   implicit lazy val nullableThingyTapirSchema: sttp.tapir.Schema[NullableThingy] = sttp.tapir.Schema.derived
   implicit lazy val nullableThingy2TapirSchema: sttp.tapir.Schema[NullableThingy2] = sttp.tapir.Schema.derived
-  implicit lazy val objectWithInlineEnumInlineEnumTapirSchema: sttp.tapir.Schema[ObjectWithInlineEnumInlineEnum] = sttp.tapir.Schema.derivedEnumeration.defaultStringBased
-  implicit lazy val objectWithInlineEnumTapirSchema: sttp.tapir.Schema[ObjectWithInlineEnum] = sttp.tapir.Schema.derived
   implicit lazy val objectWithInlineEnum2InlineEnumTapirSchema: sttp.tapir.Schema[ObjectWithInlineEnum2InlineEnum] = sttp.tapir.Schema.derivedEnumeration.defaultStringBased
-  implicit lazy val objectWithInlineEnum2TapirSchema: sttp.tapir.Schema[ObjectWithInlineEnum2] = sttp.tapir.Schema.derived
+  implicit lazy val objectWithInlineEnumInlineEnumTapirSchema: sttp.tapir.Schema[ObjectWithInlineEnumInlineEnum] = sttp.tapir.Schema.derivedEnumeration.defaultStringBased
+  implicit lazy val patchForceEagerRequestTapirSchema: sttp.tapir.Schema[PatchForceEagerRequest] = sttp.tapir.Schema.derived
+  implicit lazy val patchForceEagerResponseTapirSchema: sttp.tapir.Schema[PatchForceEagerResponse] = sttp.tapir.Schema.derived
+  implicit lazy val patchForceStreamingRequestTapirSchema: sttp.tapir.Schema[PatchForceStreamingRequest] = sttp.tapir.Schema.derived
+  implicit lazy val patchForceStreamingResponseTapirSchema: sttp.tapir.Schema[PatchForceStreamingResponse] = sttp.tapir.Schema.derived
+  implicit lazy val postForceEagerRequestTapirSchema: sttp.tapir.Schema[PostForceEagerRequest] = sttp.tapir.Schema.derived
+  implicit lazy val postForceEagerResponseTapirSchema: sttp.tapir.Schema[PostForceEagerResponse] = sttp.tapir.Schema.derived
+  implicit lazy val postForceStreamingRequestTapirSchema: sttp.tapir.Schema[PostForceStreamingRequest] = sttp.tapir.Schema.derived
+  implicit lazy val postForceStreamingResponseTapirSchema: sttp.tapir.Schema[PostForceStreamingResponse] = sttp.tapir.Schema.derived
+  implicit lazy val postInlineSimpleObjectRequestTapirSchema: sttp.tapir.Schema[PostInlineSimpleObjectRequest] = sttp.tapir.Schema.derived
+  implicit lazy val postInlineSimpleObjectResponseTapirSchema: sttp.tapir.Schema[PostInlineSimpleObjectResponse] = sttp.tapir.Schema.derived
+  implicit lazy val putForceEagerRequestTapirSchema: sttp.tapir.Schema[PutForceEagerRequest] = sttp.tapir.Schema.derived
+  implicit lazy val putForceEagerResponseTapirSchema: sttp.tapir.Schema[PutForceEagerResponse] = sttp.tapir.Schema.derived
+  implicit lazy val putForceStreamingRequestTapirSchema: sttp.tapir.Schema[PutForceStreamingRequest] = sttp.tapir.Schema.derived
+  implicit lazy val putForceStreamingResponseTapirSchema: sttp.tapir.Schema[PutForceStreamingResponse] = sttp.tapir.Schema.derived
+  implicit lazy val putInlineSimpleObjectRequestTapirSchema: sttp.tapir.Schema[PutInlineSimpleObjectRequest] = sttp.tapir.Schema.derived
+  implicit lazy val putInlineSimpleObjectResponseTapirSchema: sttp.tapir.Schema[PutInlineSimpleObjectResponse] = sttp.tapir.Schema.derived
   implicit lazy val simpleErrorTapirSchema: sttp.tapir.Schema[SimpleError] = sttp.tapir.Schema.derived
   implicit lazy val subtypeWithD1TapirSchema: sttp.tapir.Schema[SubtypeWithD1] = sttp.tapir.Schema.derived
   implicit lazy val subtypeWithD2TapirSchema: sttp.tapir.Schema[SubtypeWithD2] = sttp.tapir.Schema.derived
@@ -84,8 +102,9 @@ object TapirGeneratedEndpointsSchemas {
       name = Some(sttp.tapir.Schema.SName("sttp.tapir.generated.TapirGeneratedEndpoints.Aardvark"))
     )
   }
-  implicit lazy val anyObjectWithInlineEnumTapirSchema: sttp.tapir.Schema[AnyObjectWithInlineEnum] = sttp.tapir.Schema.derived
   implicit lazy val errorTapirSchema: sttp.tapir.Schema[Error] = sttp.tapir.Schema.derived
+  implicit lazy val objectWithInlineEnumTapirSchema: sttp.tapir.Schema[ObjectWithInlineEnum] = sttp.tapir.Schema.derived
+  implicit lazy val objectWithInlineEnum2TapirSchema: sttp.tapir.Schema[ObjectWithInlineEnum2] = sttp.tapir.Schema.derived
   implicit lazy val subtypeWithoutD3TapirSchema: sttp.tapir.Schema[SubtypeWithoutD3] = sttp.tapir.Schema.derived
   implicit lazy val validatedOneOfTapirSchema: sttp.tapir.Schema[ValidatedOneOf] = {
     val derived = implicitly[sttp.tapir.generic.Derived[sttp.tapir.Schema[ValidatedOneOf]]].value
@@ -103,5 +122,6 @@ object TapirGeneratedEndpointsSchemas {
     }
   }
   implicit lazy val aDTWithoutDiscriminatorTapirSchema: sttp.tapir.Schema[ADTWithoutDiscriminator] = sttp.tapir.Schema.derived
+  implicit lazy val anyObjectWithInlineEnumTapirSchema: sttp.tapir.Schema[AnyObjectWithInlineEnum] = sttp.tapir.Schema.derived
   implicit lazy val validatedObjTapirSchema: sttp.tapir.Schema[ValidatedObj] = sttp.tapir.Schema.derived
 }
