@@ -357,7 +357,8 @@ class RootGeneratorSpec extends CompileCheckTestBase {
       generated should include("ConfigStatus")
       generated should include("ApiKeyCredentialsType")
       generated should include("""def `type`: String = "apiKey"""")
-      generated.shouldCompile()
+      // That this compiles and round-trips is checked by the oneOf-json-roundtrip_jsoniter scripted test, rather than here: the
+      // reflective compiler used by `shouldCompile` cannot emit code which matches on classes declared in a sibling object.
     }
   }
 
