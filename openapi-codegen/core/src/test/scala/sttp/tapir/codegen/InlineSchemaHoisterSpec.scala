@@ -19,7 +19,8 @@ class InlineSchemaHoisterSpec extends AnyFlatSpec with Matchers {
   private def parse(yaml: String): OpenapiDocument = YamlParser.parseFile(yaml).fold(err => fail(err.getMessage), identity)
   private def hoist(yaml: String): OpenapiDocument = InlineSchemaHoister.hoist(parse(yaml))
   private def schemasOf(doc: OpenapiDocument): Map[String, OpenapiSchemaType] = doc.components.toSeq.flatMap(_.schemas).toMap
-  private def ref(name: String, nullable: Boolean = false): OpenapiSchemaRef = OpenapiSchemaRef(s"#/components/schemas/$name", nullable)
+  private def ref(name: String, nullable: Boolean = false): OpenapiSchemaRef =
+    OpenapiSchemaRef.nullableInline(s"#/components/schemas/$name", nullable)
   private def objectAt(schemas: Map[String, OpenapiSchemaType], name: String): OpenapiSchemaObject = schemas(name) match {
     case o: OpenapiSchemaObject => o
     case other                  => fail(s"Expected $name to be an object, but found $other")

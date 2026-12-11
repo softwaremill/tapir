@@ -124,7 +124,7 @@ object InlineSchemaHoister {
         case None => hoisted.update(name, OpenapiAnnotatedSchema(schema, None))
       }
       // The reference keeps the nullability of the declaration it stands in for
-      OpenapiSchemaRef(path.ref, schema.nullable)
+      OpenapiSchemaRef.nullableInline(path.ref, schema.nullable)
     }
 
     private def walkProperties(
