@@ -141,6 +141,29 @@ endpoint.in("customer" / path[UserId]("user_id").onDecodeFailureNextEndpoint)
 endpoint.in("customer" / "some_special_case")
 ```
 
+### Leaving the received value out of validation messages
+
+By default, validation error messages include the value that was received, e.g.
+`expected value to be greater than or equal to 1, but got 0`. As this echoes client input back in the response, you
+might want to leave it out:
+
+```scala mdoc:compile-only
+import sttp.tapir.server.interceptor.decodefailure.DefaultDecodeFailureHandler
+import sttp.tapir.server.interceptor.decodefailure.DefaultDecodeFailureHandler.FailureMessages
+import sttp.tapir.server.netty.NettyFutureServerOptions
+import scala.concurrent.Future
+
+val myServerOptions: NettyFutureServerOptions = NettyFutureServerOptions
+  .customiseInterceptors
+  .decodeFailureHandler(
+    DefaultDecodeFailureHandler[Future].copy(failureMessage = FailureMessages.failureMessage(_, includeInvalidValue = false))
+  )
+  .options
+```
+
+This applies to validation errors only: messages describing a JSON body that cannot be decoded come from the JSON
+library and are not affected by this setting.
+
 ## Customising how error messages are rendered
 
 To return error responses in a different format (other than plain text), you can customise both the exception, decode
