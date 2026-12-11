@@ -38,33 +38,3 @@ case class ProcessGroupDTO (
   versionControlInformation: Option[VersionControlInformationDTO] = None,
   versionedComponentId: Option[String] = None
 )
-
-sealed trait ProcessGroupDTOExecutionEngine extends enumeratum.EnumEntry
-object ProcessGroupDTOExecutionEngine extends enumeratum.Enum[ProcessGroupDTOExecutionEngine] with enumeratum.CirceEnum[ProcessGroupDTOExecutionEngine] {
-  val values = findValues
-  case object STATELESS extends ProcessGroupDTOExecutionEngine
-  case object STANDARD extends ProcessGroupDTOExecutionEngine
-  case object INHERITED extends ProcessGroupDTOExecutionEngine
-}
-
-sealed trait ProcessGroupDTOFlowfileConcurrency extends enumeratum.EnumEntry
-object ProcessGroupDTOFlowfileConcurrency extends enumeratum.Enum[ProcessGroupDTOFlowfileConcurrency] with enumeratum.CirceEnum[ProcessGroupDTOFlowfileConcurrency] {
-  val values = findValues
-  case object UNBOUNDED extends ProcessGroupDTOFlowfileConcurrency
-  case object SINGLE_FLOWFILE_PER_NODE extends ProcessGroupDTOFlowfileConcurrency
-  case object SINGLE_BATCH_PER_NODE extends ProcessGroupDTOFlowfileConcurrency
-}
-
-sealed trait ProcessGroupDTOFlowfileOutboundPolicy extends enumeratum.EnumEntry
-object ProcessGroupDTOFlowfileOutboundPolicy extends enumeratum.Enum[ProcessGroupDTOFlowfileOutboundPolicy] with enumeratum.CirceEnum[ProcessGroupDTOFlowfileOutboundPolicy] {
-  val values = findValues
-  case object STREAM_WHEN_AVAILABLE extends ProcessGroupDTOFlowfileOutboundPolicy
-  case object BATCH_OUTPUT extends ProcessGroupDTOFlowfileOutboundPolicy
-}
-
-sealed trait ProcessGroupDTOStatelessGroupScheduledState extends enumeratum.EnumEntry
-object ProcessGroupDTOStatelessGroupScheduledState extends enumeratum.Enum[ProcessGroupDTOStatelessGroupScheduledState] with enumeratum.CirceEnum[ProcessGroupDTOStatelessGroupScheduledState] {
-  val values = findValues
-  case object STOPPED extends ProcessGroupDTOStatelessGroupScheduledState
-  case object RUNNING extends ProcessGroupDTOStatelessGroupScheduledState
-}

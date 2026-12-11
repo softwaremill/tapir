@@ -9,7 +9,7 @@ object TapirGeneratedEndpoints {
   import sttp.tapir.json.jsoniter._
   import com.github.plokhotnyuk.jsoniter_scala.macros._
   import com.github.plokhotnyuk.jsoniter_scala.core._
-
+  
   import sttp.tapir.generated.TapirGeneratedEndpointsJsonSerdes._
   import sttp.tapir.generated.TapirGeneratedEndpointsXmlSerdes._
   import TapirGeneratedEndpointsSchemas._
@@ -23,9 +23,9 @@ object TapirGeneratedEndpoints {
   case class `text/csvCodecFormat`() extends CodecFormat {
     override val mediaType: sttp.model.MediaType = sttp.model.MediaType.unsafeApply(mainType = "text", subType = "csv")
   }
-
   
-
+  
+  
   
   case class CommaSeparatedValues[T](values: List[T])
   case class ExplodedValues[T](values: List[T])
@@ -88,10 +88,12 @@ object TapirGeneratedEndpoints {
   sealed trait ADTWithDiscriminator
   sealed trait ADTWithDiscriminatorNoMapping
   sealed trait ADTWithoutDiscriminator
-
+  sealed trait PostInlineDeclarationsRequestCredentials { def `type`: String }
+  sealed trait PostInlineDeclarationsResponseCredentials { def `type`: String }
+  
   type ListType = List[ByteString]
   type SomeBinaryType = io.circe.JsonObject
-
+  
   sealed trait AnEnum extends enumeratum.EnumEntry
   object AnEnum extends enumeratum.Enum[AnEnum] {
     val values = findValues
@@ -101,13 +103,33 @@ object TapirGeneratedEndpoints {
     implicit val enumCodecSupportAnEnum: ExtraParamSupport[AnEnum] =
       extraCodecSupport[AnEnum]("AnEnum", AnEnum)
   }
-
+  
+  sealed trait InlineApiKeyCredentialsType extends enumeratum.EnumEntry
+  object InlineApiKeyCredentialsType extends enumeratum.Enum[InlineApiKeyCredentialsType] {
+    val values = findValues
+    case object apiKey extends InlineApiKeyCredentialsType
+  }
+  
+  sealed trait InlineBasicAuthCredentialsType extends enumeratum.EnumEntry
+  object InlineBasicAuthCredentialsType extends enumeratum.Enum[InlineBasicAuthCredentialsType] {
+    val values = findValues
+    case object basicAuth extends InlineBasicAuthCredentialsType
+  }
+  
   sealed trait PetStatus extends enumeratum.EnumEntry
   object PetStatus extends enumeratum.Enum[PetStatus] {
     val values = findValues
     case object available extends PetStatus
     case object pending extends PetStatus
     case object sold extends PetStatus
+  }
+  
+  sealed trait SubtypeWithoutD3E2 extends enumeratum.EnumEntry
+  object SubtypeWithoutD3E2 extends enumeratum.Enum[SubtypeWithoutD3E2] {
+    val values = findValues
+    case object A extends SubtypeWithoutD3E2
+    case object B extends SubtypeWithoutD3E2
+    case object C extends SubtypeWithoutD3E2
   }
   case class Abrdvark (
     b: Boolean
@@ -123,6 +145,16 @@ object TapirGeneratedEndpoints {
     setA: Set[String],
     setB: Option[Set[Int]] = None
   )
+  case class InlineApiKeyCredentials (
+    apiKey: String
+  ) extends PostInlineDeclarationsRequestCredentials with PostInlineDeclarationsResponseCredentials {
+    def `type`: String = "apiKey"
+  }
+  case class InlineBasicAuthCredentials (
+    username: String
+  ) extends PostInlineDeclarationsRequestCredentials with PostInlineDeclarationsResponseCredentials {
+    def `type`: String = "basicAuth"
+  }
   case class NotNullableThingy (
     uuid: java.util.UUID
   )
@@ -134,6 +166,34 @@ object TapirGeneratedEndpoints {
     tags: Option[Seq[Tag]] = None,
     tags2: Option[Seq[Tag2]] = None,
     status: Option[PetStatus] = None
+  )
+  case class PostInlineDeclarationsRequest (
+    name: String,
+    credentials: PostInlineDeclarationsRequestCredentials,
+    metadata: Option[PostInlineDeclarationsRequestMetadata] = None
+  )
+  case class PostInlineDeclarationsRequestMetadata (
+    origin: Option[String] = None
+  )
+  case class PostInlineDeclarationsResponse (
+    names: Seq[String],
+    credentials: PostInlineDeclarationsResponseCredentials
+  )
+  case class PostInlineSimpleObjectRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PostInlineSimpleObjectResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutInlineSimpleObjectRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutInlineSimpleObjectResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
   )
   case class SubtypeWithD1 (
     s: String,
@@ -161,14 +221,6 @@ object TapirGeneratedEndpoints {
     e2: Option[SubtypeWithoutD3E2] = None,
     absent: Option[String] = None
   ) extends ADTWithoutDiscriminator
-
-  sealed trait SubtypeWithoutD3E2 extends enumeratum.EnumEntry
-  object SubtypeWithoutD3E2 extends enumeratum.Enum[SubtypeWithoutD3E2] {
-    val values = findValues
-    case object A extends SubtypeWithoutD3E2
-    case object B extends SubtypeWithoutD3E2
-    case object C extends SubtypeWithoutD3E2
-  }
   case class Tag (
     id: Option[Long] = None,
     name: Option[String] = None
@@ -183,11 +235,11 @@ object TapirGeneratedEndpoints {
   case class WrapB (
     w: AnEnum
   )
-
+  
   sealed trait StringOrInt
   case class StringOrIntString(v: String) extends StringOrInt
   case class StringOrIntInt(v: Int) extends StringOrInt
-
+  
   sealed trait Aardvark
   case class AardvarkUUID(v: java.util.UUID) extends Aardvark
   case class AardvarkDate(v: java.time.LocalDate) extends Aardvark
@@ -197,7 +249,7 @@ object TapirGeneratedEndpoints {
   case class AardvarkString(v: String) extends Aardvark
   case class AardvarkAbrdvark(v: Abrdvark) extends Aardvark
   case class AardvarkAcrdvark(v: Acrdvark) extends Aardvark
-
+  
   sealed trait FooOrStringOrInt
   case class FooOrStringOrIntWrapA(v: WrapA) extends FooOrStringOrInt
   case class FooOrStringOrIntWrapB(v: WrapB) extends FooOrStringOrInt
@@ -206,41 +258,23 @@ object TapirGeneratedEndpoints {
   sealed trait GetRedirectTestResponseHeader
   case class GetRedirectTestResponseHeader307(redirectHeader: String) extends GetRedirectTestResponseHeader
   case object GetRedirectTestResponseHeader204 extends GetRedirectTestResponseHeader
-
+  
   sealed trait PutRedirectTestResponseHeader
   case class PutRedirectTestResponseHeader307(redirectHeader: String) extends PutRedirectTestResponseHeader
   case object PutRedirectTestResponseHeader204 extends PutRedirectTestResponseHeader
-
+  
   sealed trait DeleteRedirectTestResponseHeader
   case class DeleteRedirectTestResponseHeader307(redirectHeader: String, secondHeader: String) extends DeleteRedirectTestResponseHeader
   case object DeleteRedirectTestResponseHeader204 extends DeleteRedirectTestResponseHeader
-
-  case class PutInlineSimpleObjectRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PutInlineSimpleObjectResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
+  
   sealed trait PutInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
-
-  case class PostInlineSimpleObjectRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PostInlineSimpleObjectResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   sealed trait DeleteInlineSimpleObjectResponseCode extends StatusCodeDisambig
   sealed trait DeleteInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
-
   
   sealed trait PostCustomContentNegotiationBodyIn extends Product with java.io.Serializable
   case class PostCustomContentNegotiationBody0In(value: sttp.capabilities.pekko.PekkoStreams.BinaryStream) extends PostCustomContentNegotiationBodyIn
   case class PostCustomContentNegotiationBody1In(value: sttp.capabilities.pekko.PekkoStreams.BinaryStream) extends PostCustomContentNegotiationBodyIn
-
+  
   
   sealed trait PostCustomContentNegotiationBodyOut extends Product with java.io.Serializable {
     def `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => throw new RuntimeException("Body for content type application/vnd.openxmlformats-officedocument.spreadsheetml.sheet not provided")
@@ -256,7 +290,7 @@ object TapirGeneratedEndpoints {
   case class PostCustomContentNegotiationBody1Out(value: sttp.capabilities.pekko.PekkoStreams.BinaryStream) extends PostCustomContentNegotiationBodyOut{
     override def `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => value
   }
-
+  
   
   sealed trait PostCustomContentNegotiationBodyErr extends Product with java.io.Serializable {
     def `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`: () => Array[Byte] = () => throw new RuntimeException("Body for content type application/vnd.openxmlformats-officedocument.spreadsheetml.sheet not provided")
@@ -272,7 +306,7 @@ object TapirGeneratedEndpoints {
   case class PostCustomContentNegotiationBodyStringErr(value: String) extends PostCustomContentNegotiationBodyErr{
     override def `text/csv`: () => String = () => value
   }
-
+  
   case object StatusCodeDisambig200
     extends DeleteInlineSimpleObjectResponseCode
   case object StatusCodeDisambig201
@@ -286,6 +320,7 @@ object TapirGeneratedEndpoints {
     extends DeleteInlineSimpleObjectResponseErrCode
 
 
+
   type PutAdtTestEndpoint = Endpoint[Unit, ADTWithoutDiscriminator, Unit, ADTWithoutDiscriminator, Any]
   lazy val putAdtTest: PutAdtTestEndpoint =
     endpoint
@@ -293,7 +328,7 @@ object TapirGeneratedEndpoints {
       .in(("adt" / "test"))
       .in(jsonBody[ADTWithoutDiscriminator].description("Update an existent user in the store"))
       .out(jsonBody[ADTWithoutDiscriminator].description("successful operation"))
-
+  
   type PostAdtTestEndpoint = Endpoint[Unit, ADTWithDiscriminatorNoMapping, Unit, ADTWithDiscriminator, Any]
   lazy val postAdtTest: PostAdtTestEndpoint =
     endpoint
@@ -301,14 +336,14 @@ object TapirGeneratedEndpoints {
       .in(("adt" / "test"))
       .in(jsonBody[ADTWithDiscriminatorNoMapping].description("Update an existent user in the store"))
       .out(jsonBody[ADTWithDiscriminator].description("successful operation"))
-
+  
   type GetDynamicContentTypeTestEndpoint = Endpoint[Unit, Unit, Unit, (sttp.capabilities.pekko.PekkoStreams.BinaryStream, String), sttp.capabilities.pekko.PekkoStreams]
   lazy val getDynamicContentTypeTest: GetDynamicContentTypeTestEndpoint =
     endpoint
       .get
       .in(("dynamic" / "content-type" / "test"))
       .out(streamBody(sttp.capabilities.pekko.PekkoStreams)(Schema.binary[Array[Byte]], `image/*CodecFormat`()).description("No Content").toEndpointIO.and(header[String]("Content-Type").validate(Validator.pattern("image/([^*]+|[*])"))))
-
+  
   type GetOneofOptionTestEndpoint = Endpoint[Unit, Unit, Unit, Option[AnEnum], Any]
   lazy val getOneofOptionTest: GetOneofOptionTestEndpoint =
     endpoint
@@ -317,7 +352,7 @@ object TapirGeneratedEndpoints {
       .out(oneOf[Option[AnEnum]](
         oneOfVariantSingletonMatcher(sttp.model.StatusCode(204), emptyOutput.description("No response"))(None),
         oneOfVariantValueMatcher(sttp.model.StatusCode(200), jsonBody[Option[AnEnum]].description("An enum")){ case Some(_: AnEnum) => true }))
-
+  
   type GetRedirectTestEndpoint = Endpoint[Unit, Unit, Unit, GetRedirectTestResponseHeader, Any]
   lazy val getRedirectTest: GetRedirectTestEndpoint =
     endpoint
@@ -326,7 +361,7 @@ object TapirGeneratedEndpoints {
       .out(oneOf[GetRedirectTestResponseHeader](
         oneOfVariantValueMatcher(sttp.model.StatusCode(204), emptyOutput.description("No Content").and(emptyOutputAs(GetRedirectTestResponseHeader204))){ case GetRedirectTestResponseHeader204 => true},
         oneOfVariantValueMatcher(sttp.model.StatusCode(307), emptyOutput.description("Some redirect").and(header[String]("redirectHeader").map(GetRedirectTestResponseHeader307(_))(_.redirectHeader))){ case (_: GetRedirectTestResponseHeader307) => true}))
-
+  
   type PutRedirectTestEndpoint = Endpoint[Unit, Unit, Unit, (Option[String], PutRedirectTestResponseHeader), Any]
   lazy val putRedirectTest: PutRedirectTestEndpoint =
     endpoint
@@ -335,7 +370,7 @@ object TapirGeneratedEndpoints {
       .out(oneOf[(Option[String], PutRedirectTestResponseHeader)](
         oneOfVariantValueMatcher(sttp.model.StatusCode(204), emptyOutputAs(None).description("No Content").and(emptyOutputAs(PutRedirectTestResponseHeader204))){ case (None, PutRedirectTestResponseHeader204) => true},
         oneOfVariantValueMatcher(sttp.model.StatusCode(307), jsonBody[Option[String]].description("Some redirect").and(header[String]("redirectHeader").map(PutRedirectTestResponseHeader307(_))(_.redirectHeader))){ case (Some(_: String), (_: PutRedirectTestResponseHeader307)) => true }))
-
+  
   type DeleteRedirectTestEndpoint = Endpoint[Unit, Unit, Unit, DeleteRedirectTestResponseHeader, Any]
   lazy val deleteRedirectTest: DeleteRedirectTestEndpoint =
     endpoint
@@ -345,7 +380,7 @@ object TapirGeneratedEndpoints {
       .out(oneOf[DeleteRedirectTestResponseHeader](
         oneOfVariantValueMatcher(sttp.model.StatusCode(204), emptyOutput.description("No Content").and(emptyOutputAs(DeleteRedirectTestResponseHeader204))){ case DeleteRedirectTestResponseHeader204 => true},
         oneOfVariantValueMatcher(sttp.model.StatusCode(307), emptyOutput.description("Some redirect").and((header[String]("redirectHeader").and(header[String]("secondHeader"))).map((DeleteRedirectTestResponseHeader307.apply _).tupled)(DeleteRedirectTestResponseHeader307.unapply(_).get))){ case (_: DeleteRedirectTestResponseHeader307) => true}))
-
+  
   type PostGenericJsonEndpoint = Endpoint[Unit, (Option[List[AnEnum]], Option[io.circe.Json]), Unit, io.circe.Json, Any]
   lazy val postGenericJson: PostGenericJsonEndpoint =
     endpoint
@@ -354,7 +389,7 @@ object TapirGeneratedEndpoints {
       .in(query[Option[CommaSeparatedValues[AnEnum]]]("aTrickyParam").map(_.map(_.values))(_.map(CommaSeparatedValues(_))).description("A very thorough description"))
       .in(jsonBody[Option[io.circe.Json]].description("anything"))
       .out(jsonBody[io.circe.Json].description("anything back"))
-
+  
   type PostXmlEndpointEndpoint = Endpoint[Unit, Pet, Unit, Pet, Any]
   lazy val postXmlEndpoint: PostXmlEndpointEndpoint =
     endpoint
@@ -362,7 +397,16 @@ object TapirGeneratedEndpoints {
       .in(("xml" / "endpoint"))
       .in(xmlBody[Pet])
       .out(xmlBody[Pet].description("An object"))
-
+  
+  type PostInlineDeclarationsEndpoint = Endpoint[Unit, PostInlineDeclarationsRequest, Unit, PostInlineDeclarationsResponse, Any]
+  lazy val postInlineDeclarations: PostInlineDeclarationsEndpoint =
+    endpoint
+      .name("postInlineDeclarations")
+      .post
+      .in(("inline" / "declarations"))
+      .in(jsonBody[PostInlineDeclarationsRequest])
+      .out(jsonBody[PostInlineDeclarationsResponse].description("An object with an array property"))
+  
   type PutInlineSimpleObjectEndpoint = Endpoint[Unit, PutInlineSimpleObjectRequest, (Array[Byte], PutInlineSimpleObjectResponseErrCode), PutInlineSimpleObjectResponse, Any]
   lazy val putInlineSimpleObject: PutInlineSimpleObjectEndpoint =
     endpoint
@@ -373,7 +417,7 @@ object TapirGeneratedEndpoints {
         oneOfVariantValueMatcher(sttp.model.StatusCode(400), rawBinaryBody(sttp.tapir.RawBodyType.ByteArrayBody).description("application/octet-stream in error position").and(emptyOutputAs(StatusCodeDisambig400))){ case (_: Array[Byte], StatusCodeDisambig400) => true },
         oneOfVariantValueMatcher(sttp.model.StatusCode(401), rawBinaryBody(sttp.tapir.RawBodyType.ByteArrayBody).description("application/octet-stream in error position 2").and(emptyOutputAs(StatusCodeDisambig401))){ case (_: Array[Byte], StatusCodeDisambig401) => true }))
       .out(multipartBody[PutInlineSimpleObjectResponse].description("An object"))
-
+  
   type PostInlineSimpleObjectEndpoint = Endpoint[Unit, Option[PostInlineSimpleObjectRequest], Unit, PostInlineSimpleObjectResponse, Any]
   lazy val postInlineSimpleObject: PostInlineSimpleObjectEndpoint =
     endpoint
@@ -381,7 +425,7 @@ object TapirGeneratedEndpoints {
       .in(("inline" / "simple" / "object"))
       .in(jsonBody[Option[PostInlineSimpleObjectRequest]])
       .out(jsonBody[PostInlineSimpleObjectResponse].description("An object"))
-
+  
   type DeleteInlineSimpleObjectEndpoint = Endpoint[Unit, Unit, DeleteInlineSimpleObjectResponseErrCode, DeleteInlineSimpleObjectResponseCode, Any]
   lazy val deleteInlineSimpleObject: DeleteInlineSimpleObjectEndpoint =
     endpoint
@@ -393,7 +437,7 @@ object TapirGeneratedEndpoints {
       .out(oneOf[DeleteInlineSimpleObjectResponseCode](
         oneOfVariantValueMatcher(sttp.model.StatusCode(200), emptyOutput.description("empty response 1").and(emptyOutputAs(StatusCodeDisambig200))){ case StatusCodeDisambig200 => true},
         oneOfVariantValueMatcher(sttp.model.StatusCode(201), emptyOutput.description("empty response 2").and(emptyOutputAs(StatusCodeDisambig201))){ case StatusCodeDisambig201 => true}))
-
+  
   type PatchInlineSimpleObjectEndpoint = Endpoint[Unit, Option[ListType], ListType, ListType, Any]
   lazy val patchInlineSimpleObject: PatchInlineSimpleObjectEndpoint =
     endpoint
@@ -402,7 +446,7 @@ object TapirGeneratedEndpoints {
       .in(jsonBody[Option[ListType]].description("list type in"))
       .errorOut(jsonBody[ListType].description("list type error").and(statusCode(sttp.model.StatusCode(400))))
       .out(jsonBody[ListType].description("list type out"))
-
+  
   type PostCustomContentNegotiationEndpoint = Endpoint[Unit, PostCustomContentNegotiationBodyIn, PostCustomContentNegotiationBodyErr, Option[PostCustomContentNegotiationBodyOut], sttp.capabilities.pekko.PekkoStreams]
   lazy val postCustomContentNegotiation: PostCustomContentNegotiationEndpoint =
     endpoint
@@ -423,7 +467,7 @@ object TapirGeneratedEndpoints {
         .map(_.asInstanceOf[PostCustomContentNegotiationBodyOut])(p => PostCustomContentNegotiationBody0Out(p.`text/csv`())).description("text success")),
         sttp.tapir.EndpointIO.StreamBodyWrapper(streamBody(sttp.capabilities.pekko.PekkoStreams)(Schema.binary[SomeBinaryType], `application/vnd.openxmlformats-officedocument.spreadsheetml.sheetCodecFormat`()).map(PostCustomContentNegotiationBody1Out(_))(_.`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`())
         .map(_.asInstanceOf[PostCustomContentNegotiationBodyOut])(p => PostCustomContentNegotiationBody1Out(p.`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`())).description("text success"))).map(Some(_))(_.orNull)){ case Some(_: PostCustomContentNegotiationBodyOut) => true }))
-
+  
   type PutCustomContentTypesEndpoint = Endpoint[Unit, sttp.capabilities.pekko.PekkoStreams.BinaryStream, String, sttp.capabilities.pekko.PekkoStreams.BinaryStream, sttp.capabilities.pekko.PekkoStreams]
   lazy val putCustomContentTypes: PutCustomContentTypesEndpoint =
     endpoint
@@ -432,7 +476,7 @@ object TapirGeneratedEndpoints {
       .in(streamBody(sttp.capabilities.pekko.PekkoStreams)(Schema.binary[SomeBinaryType], `text/csvCodecFormat`()))
       .errorOut(stringBodyUtf8AnyFormat(Codec.id[String, `text/csvCodecFormat`](`text/csvCodecFormat`(), Schema.schemaForString)).description("text error").and(statusCode(sttp.model.StatusCode(400))))
       .out(streamBody(sttp.capabilities.pekko.PekkoStreams)(Schema.binary[SomeBinaryType], `application/vnd.openxmlformats-officedocument.spreadsheetml.sheetCodecFormat`()).description("binary success"))
-
+  
   type PostCustomContentTypesEndpoint = Endpoint[Unit, sttp.capabilities.pekko.PekkoStreams.BinaryStream, Array[Byte], sttp.capabilities.pekko.PekkoStreams.BinaryStream, sttp.capabilities.pekko.PekkoStreams]
   lazy val postCustomContentTypes: PostCustomContentTypesEndpoint =
     endpoint
@@ -441,7 +485,7 @@ object TapirGeneratedEndpoints {
       .in(streamBody(sttp.capabilities.pekko.PekkoStreams)(Schema.binary[SomeBinaryType], `application/vnd.openxmlformats-officedocument.spreadsheetml.sheetCodecFormat`()))
       .errorOut(EndpointIO.Body(RawBodyType.ByteArrayBody, Codec.id[Array[Byte], `application/vnd.openxmlformats-officedocument.spreadsheetml.sheetCodecFormat`](`application/vnd.openxmlformats-officedocument.spreadsheetml.sheetCodecFormat`(), Schema.schemaForByteArray), EndpointIO.Info.empty).description("binary error").and(statusCode(sttp.model.StatusCode(400))))
       .out(streamBody(sttp.capabilities.pekko.PekkoStreams)(Schema.binary[SomeBinaryType], `text/csvCodecFormat`()).description("text success"))
-
+  
   type PostUniqueItemsEndpoint = Endpoint[Unit, Option[HasASet], Unit, HasASet, Any]
   lazy val postUniqueItems: PostUniqueItemsEndpoint =
     endpoint
@@ -449,7 +493,7 @@ object TapirGeneratedEndpoints {
       .in(("unique-items"))
       .in(jsonBody[Option[HasASet]])
       .out(jsonBody[HasASet].description("OK"))
-
+  
   type PutWrappedOneOfEndpoint = Endpoint[Unit, Option[List[FooOrStringOrInt]], Unit, List[FooOrStringOrInt], Any]
   lazy val putWrappedOneOf: PutWrappedOneOfEndpoint =
     endpoint
@@ -457,7 +501,7 @@ object TapirGeneratedEndpoints {
       .in(("wrapped-one-of"))
       .in(jsonBody[Option[List[FooOrStringOrInt]]])
       .out(jsonBody[List[FooOrStringOrInt]].description("OK"))
-
+  
   type PostWrappedOneOfEndpoint = Endpoint[Unit, Option[Aardvark], Unit, Aardvark, Any]
   lazy val postWrappedOneOf: PostWrappedOneOfEndpoint =
     endpoint
@@ -465,15 +509,15 @@ object TapirGeneratedEndpoints {
       .in(("wrapped-one-of"))
       .in(jsonBody[Option[Aardvark]])
       .out(jsonBody[Aardvark].description("OK"))
-
   
-  lazy val generatedEndpoints = List(putAdtTest, postAdtTest, getDynamicContentTypeTest, getOneofOptionTest, getRedirectTest, putRedirectTest, deleteRedirectTest, postGenericJson, postXmlEndpoint, putInlineSimpleObject, postInlineSimpleObject, deleteInlineSimpleObject, patchInlineSimpleObject, postCustomContentNegotiation, putCustomContentTypes, postCustomContentTypes, postUniqueItems, putWrappedOneOf, postWrappedOneOf)
-
+  
+  lazy val generatedEndpoints = List(putAdtTest, postAdtTest, getDynamicContentTypeTest, getOneofOptionTest, getRedirectTest, putRedirectTest, deleteRedirectTest, postGenericJson, postXmlEndpoint, postInlineDeclarations, putInlineSimpleObject, postInlineSimpleObject, deleteInlineSimpleObject, patchInlineSimpleObject, postCustomContentNegotiation, putCustomContentTypes, postCustomContentTypes, postUniqueItems, putWrappedOneOf, postWrappedOneOf)
+  
   
   object Servers {
     import sttp.model.Uri.UriContext
-
+  
     val `/v3`: sttp.model.Uri = uri"/v3"
-
+  
   }
 }

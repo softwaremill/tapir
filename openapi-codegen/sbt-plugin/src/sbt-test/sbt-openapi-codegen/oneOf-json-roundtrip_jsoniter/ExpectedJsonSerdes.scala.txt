@@ -10,7 +10,7 @@ object TapirGeneratedEndpointsJsonSerdes {
     def encodeValue(x: ByteString, out: com.github.plokhotnyuk.jsoniter_scala.core.JsonWriter): _root_.scala.Unit =
       out.writeVal(java.util.Base64.getEncoder.encodeToString(x))
   }
-
+  
   implicit def seqCodec[T: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec]: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[List[T]] =
     com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.make[List[T]]
   implicit def optionCodec[T: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec]: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[Option[T]] =
@@ -24,16 +24,20 @@ object TapirGeneratedEndpointsJsonSerdes {
     override def encodeValue(x: io.circe.JsonObject, out: JsonWriter): Unit = anyJsonSupport.encodeValue(io.circe.Json.fromJsonObject(x), out)
     override def nullValue: io.circe.JsonObject = null
   }
-
+  
   implicit lazy val anEnumJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[AnEnum] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLikeWithoutDiscriminator
-
+  
+  implicit lazy val inlineApiKeyCredentialsTypeJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[InlineApiKeyCredentialsType] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLikeWithoutDiscriminator
+  
+  implicit lazy val inlineBasicAuthCredentialsTypeJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[InlineBasicAuthCredentialsType] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLikeWithoutDiscriminator
+  
   implicit lazy val listTypeJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[ListType] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike
-
+  
   implicit lazy val subtypeWithoutD3E2JsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[SubtypeWithoutD3E2] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLikeWithoutDiscriminator
-  implicit lazy val aDTWithDiscriminatorJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[ADTWithDiscriminator] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike("type", {
+  implicit lazy val aDTWithDiscriminatorJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[ADTWithDiscriminator] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike("type", {  
     case "SubtypeWithD1" => "SubA"
     case "SubtypeWithD2" => "SubB"})
-
+  
   implicit lazy val aDTWithDiscriminatorNoMappingJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[ADTWithDiscriminatorNoMapping] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike("type")
   implicit lazy val aDTWithoutDiscriminatorJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[ADTWithoutDiscriminator] = new com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[ADTWithoutDiscriminator] {
     def decodeValue(in: com.github.plokhotnyuk.jsoniter_scala.core.JsonReader, default: ADTWithoutDiscriminator): ADTWithoutDiscriminator = {
@@ -54,7 +58,7 @@ object TapirGeneratedEndpointsJsonSerdes {
       case x: SubtypeWithoutD2 => subtypeWithoutD2JsonCodec.encodeValue(x, out)
       case x: SubtypeWithoutD3 => subtypeWithoutD3JsonCodec.encodeValue(x, out)
     }
-
+  
     def nullValue: ADTWithoutDiscriminator = subtypeWithoutD1JsonCodec.nullValue
   }
   implicit lazy val aardvarkJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[Aardvark] = new com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[Aardvark] {
@@ -78,13 +82,13 @@ object TapirGeneratedEndpointsJsonSerdes {
                     .getOrElse(throw new RuntimeException("unable to parse string to acceptable type")))
                 })
           },
-
+          
           () => {
             in.setMark()
             scala.util.Try(abrdvarkJsonCodec.decodeValue(in, null.asInstanceOf[Abrdvark]))
               .fold(_ => { in.rollbackToMark(); None }, succ => Some(AardvarkAbrdvark(succ)))
           },
-
+          
           () => {
             in.setMark()
             scala.util.Try(acrdvarkJsonCodec.decodeValue(in, null.asInstanceOf[Acrdvark]))
@@ -105,7 +109,7 @@ object TapirGeneratedEndpointsJsonSerdes {
         case x: AardvarkAbrdvark => abrdvarkJsonCodec.encodeValue(x.v, out)
         case x: AardvarkAcrdvark => acrdvarkJsonCodec.encodeValue(x.v, out)
       }
-
+  
       def nullValue: Aardvark = null.asInstanceOf[Aardvark]
     }
   implicit lazy val abrdvarkJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[Abrdvark] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike
@@ -117,13 +121,13 @@ object TapirGeneratedEndpointsJsonSerdes {
             in.setMark()
             scala.util.Try(in.readInt()).fold(_ => { in.rollbackToMark(); None }, succ => Some(FooOrStringOrIntInt(succ)))
           },
-
+          
           () => {
             in.setMark()
             scala.util.Try(wrapAJsonCodec.decodeValue(in, null.asInstanceOf[WrapA]))
               .fold(_ => { in.rollbackToMark(); None }, succ => Some(FooOrStringOrIntWrapA(succ)))
           },
-
+          
           () => {
             in.setMark()
             scala.util.Try(wrapBJsonCodec.decodeValue(in, null.asInstanceOf[WrapB]))
@@ -139,10 +143,20 @@ object TapirGeneratedEndpointsJsonSerdes {
         case x: FooOrStringOrIntWrapA => wrapAJsonCodec.encodeValue(x.v, out)
         case x: FooOrStringOrIntWrapB => wrapBJsonCodec.encodeValue(x.v, out)
       }
-
+  
       def nullValue: FooOrStringOrInt = null.asInstanceOf[FooOrStringOrInt]
     }
   implicit lazy val hasASetJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[HasASet] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike
+  implicit lazy val postInlineDeclarationsRequestCredentialsJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[PostInlineDeclarationsRequestCredentials] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike("type", {  
+    case "InlineApiKeyCredentials" => "apiKey"
+    case "InlineBasicAuthCredentials" => "basicAuth"})
+  
+  implicit lazy val postInlineDeclarationsRequestJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[PostInlineDeclarationsRequest] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike
+  implicit lazy val postInlineDeclarationsResponseCredentialsJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[PostInlineDeclarationsResponseCredentials] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike("type", {  
+    case "InlineApiKeyCredentials" => "apiKey"
+    case "InlineBasicAuthCredentials" => "basicAuth"})
+  
+  implicit lazy val postInlineDeclarationsResponseJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[PostInlineDeclarationsResponse] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike
   implicit lazy val postInlineSimpleObjectRequestJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[PostInlineSimpleObjectRequest] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike
   implicit lazy val postInlineSimpleObjectResponseJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[PostInlineSimpleObjectResponse] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike
   implicit lazy val stringOrIntJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[StringOrInt] = new com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[StringOrInt] {
@@ -171,7 +185,7 @@ object TapirGeneratedEndpointsJsonSerdes {
         case x: StringOrIntInt => out.writeVal(x.v)
         case x: StringOrIntString => out.writeVal(x.v)
       }
-
+  
       def nullValue: StringOrInt = null.asInstanceOf[StringOrInt]
     }
   implicit lazy val subtypeWithoutD1JsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[SubtypeWithoutD1] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike

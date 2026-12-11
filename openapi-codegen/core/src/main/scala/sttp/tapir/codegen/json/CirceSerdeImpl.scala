@@ -59,9 +59,11 @@ object CirceSerdeImpl {
     }
     val serdesDefn = (docSchemas ++ pathSchemas)
       .flatMap {
-        // Reused enums are aliased; generate codecs here when referenced in json but wasn't 'before'
+        // Reused enums are aliased; generate codecs here when referenced in json but wasn't 'before'. The serdes of an enum are
+        // generated where it's declared, so the dependency only has codecs to refer to here if the enum was itself reused there.
         case (name, _: OpenapiSchemaEnum, true) if PackageReuseContext.isReusedSchema(name, packageReuse) =>
-          circeParentImpl(name) orElse Some(genCirceReusedEnumSerde(name))
+          val maybeInherited = if (packageReuse.dependencyMeta.aliasedNames.contains(name)) circeParentImpl(name) else None
+          maybeInherited orElse Some(genCirceReusedEnumSerde(name))
         // Enum serdes are generated at the declaration site
         case (_, _: OpenapiSchemaEnum, _) => None
         // We generate the serde if it's referenced in any json model

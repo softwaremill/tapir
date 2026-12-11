@@ -81,6 +81,22 @@ object TapirGeneratedEndpoints {
     EnumExtraParamSupport(enumName, T)
   
   
+  
+  sealed trait OrderStatus extends enumeratum.EnumEntry
+  object OrderStatus extends enumeratum.Enum[OrderStatus] with enumeratum.CirceEnum[OrderStatus] {
+    val values = findValues
+    case object placed extends OrderStatus
+    case object approved extends OrderStatus
+    case object delivered extends OrderStatus
+  }
+  
+  sealed trait PetStatus extends enumeratum.EnumEntry
+  object PetStatus extends enumeratum.Enum[PetStatus] with enumeratum.CirceEnum[PetStatus] {
+    val values = findValues
+    case object available extends PetStatus
+    case object pending extends PetStatus
+    case object sold extends PetStatus
+  }
   case class ApiResponse (
     code: Option[Int] = None,
     `type`: Option[String] = None,
@@ -98,14 +114,6 @@ object TapirGeneratedEndpoints {
     status: Option[OrderStatus] = None,
     complete: Option[Boolean] = None
   )
-  
-  sealed trait OrderStatus extends enumeratum.EnumEntry
-  object OrderStatus extends enumeratum.Enum[OrderStatus] with enumeratum.CirceEnum[OrderStatus] {
-    val values = findValues
-    case object placed extends OrderStatus
-    case object approved extends OrderStatus
-    case object delivered extends OrderStatus
-  }
   case class Pet (
     id: Option[Long] = None,
     name: String,
@@ -114,14 +122,6 @@ object TapirGeneratedEndpoints {
     tags: Option[Seq[Tag]] = None,
     status: Option[PetStatus] = None
   )
-  
-  sealed trait PetStatus extends enumeratum.EnumEntry
-  object PetStatus extends enumeratum.Enum[PetStatus] with enumeratum.CirceEnum[PetStatus] {
-    val values = findValues
-    case object available extends PetStatus
-    case object pending extends PetStatus
-    case object sold extends PetStatus
-  }
   case class Tag (
     id: Option[Long] = None,
     name: Option[String] = None
