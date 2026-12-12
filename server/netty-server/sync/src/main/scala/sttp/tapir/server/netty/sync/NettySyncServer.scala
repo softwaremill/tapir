@@ -19,7 +19,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.{CancellationException, CompletableFuture, ExecutionException}
 import scala.concurrent.duration.Duration
 import scala.concurrent.{Future, Promise}
-import scala.util.control.NonFatal
 import scala.util.{Success, Try}
 
 case class NettySyncServer(
@@ -70,8 +69,9 @@ case class NettySyncServer(
     * called). In both cases, the server is stopped gracefully: in-flight requests are given up to
     * [[NettyConfig.gracefulShutdownTimeout]] to complete; the scope ends once that's done.
     *
-    * If request handling fails with a fatal error, and [[NettySyncServerOptions.interruptServerLogicWhenRequestCancelled]] is `false`, the
-    * server is stopped, and the enclosing scope fails with that error.
+    * If request handling fails with a `VirtualMachineError` other than a `StackOverflowError` (e.g. an `OutOfMemoryError`), a 500 is sent,
+    * then the server is stopped, and the enclosing scope fails with that error. Any other error, including `StackOverflowError` and
+    * `LinkageError`, only fails the request with a 500.
     *
     * @example
     *   {{{
@@ -247,7 +247,8 @@ case class NettySyncServer(
             case e: Throwable =>
               // a Promise boxes fatal errors & interruption, so a 500 is still sent
               scalaPromise.tryFailure(e).discard
-              if !NonFatal(e) then throw e
+              // ends the server's scope also when run in a `forkCancellable`, where an error thrown here would be lost
+              if stopsServer(e) then inScopeRunner.async(throw e)
 
       if options.interruptServerLogicWhenRequestCancelled then cancellableFork.complete(forkCancellable(run())).discard
       else forkDiscard(run())
@@ -264,6 +265,14 @@ case class NettySyncServer(
         Future.unit
       }
     )
+
+  /** After an error such as `OutOfMemoryError`, the JVM is in an unknown state. A `StackOverflowError` can be caused by a single request,
+    * and other errors, e.g. a `LinkageError` (also when an `object` fails to initialize), affect only the code that uses what failed.
+    */
+  private def stopsServer(e: Throwable): Boolean = e match
+    case _: StackOverflowError  => false
+    case _: VirtualMachineError => true
+    case _                      => false
 
 object NettySyncServer:
   def apply(): NettySyncServer = NettySyncServer(Vector.empty, Vector.empty, NettySyncServerOptions.default, NettyConfig.default)

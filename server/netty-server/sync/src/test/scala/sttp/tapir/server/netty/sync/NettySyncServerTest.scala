@@ -69,7 +69,7 @@ class NettySyncServerTest extends AsyncFunSuite with BeforeAndAfterAll {
         additionalTests(createServerTest) ++
         expectContinueTests(createServerTest, eventLoopGroup) ++
         List(scopeEndTest(eventLoopGroup)) ++
-        fatalErrorTests(eventLoopGroup) ++
+        List(true, false).flatMap(fatalErrorTests(eventLoopGroup, _)) ++
         new NettyServerStopTests(eventLoopGroup) {
           override def withServer[A](config: NettyConfig)(use: IO[Unit] => IO[A]): IO[A] =
             IO.blocking(supervised {
@@ -128,8 +128,8 @@ class NettySyncServerTest extends AsyncFunSuite with BeforeAndAfterAll {
           finally conn.disconnect
         }
       },
-      // the only way for a request to fail, instead of resulting in a 500 response created by the exception interceptor; with interruption
-      // enabled (the default), server logic runs in unsupervised forks, so a fatal error doesn't stop the server
+      // the only way for a request to fail, instead of resulting in a 500 response created by the exception interceptor; only errors such
+      // as an OutOfMemoryError stop the server (see fatalErrorTests)
       createServerTest.testServerLogic(
         endpoint.get
           .in(query[Boolean]("fail"))
@@ -273,9 +273,11 @@ class NettySyncServerTest extends AsyncFunSuite with BeforeAndAfterAll {
       }
     }
 
-  /** Sync-only: with server logic run in forks which aren't interrupted, their failure fails the server's scope. */
-  def fatalErrorTests(eventLoopGroup: NioEventLoopGroup): List[Test] =
-    val options = NettySyncServerOptions.default.copy(interruptServerLogicWhenRequestCancelled = false)
+  /** Sync-only: whether or not server logic is interrupted when a request is cancelled, an error after which the JVM is in an unknown state
+    * fails the server's scope; other errors only fail the request.
+    */
+  def fatalErrorTests(eventLoopGroup: NioEventLoopGroup, interrupt: Boolean): List[Test] =
+    val options = NettySyncServerOptions.default.copy(interruptServerLogicWhenRequestCancelled = interrupt)
     val config = NettyConfig.default
       .eventLoopGroup(eventLoopGroup)
       .randomPort
@@ -305,9 +307,16 @@ class NettySyncServerTest extends AsyncFunSuite with BeforeAndAfterAll {
     def send(port: Int, path: String = ""): Future[Response[Either[String, String]]] =
       basicRequest.get(uri"http://localhost:$port/$path").send(backend).unsafeToFuture()
 
+    // also fatal errors, which would otherwise abort the whole suite
+    def tryAll[T](t: => T): Either[Throwable, T] =
+      try Right(t)
+      catch case e: Throwable => Left(e)
+
     List(
-      Test("A fatal error in server logic ends the enclosing scope, once a 500 is sent, and stops the server") {
-        val error = new LinkageError("boom")
+      Test(
+        s"An OutOfMemoryError in server logic ends the enclosing scope, once a 500 is sent, and stops the server (interruption: $interrupt)"
+      ) {
+        val error = new OutOfMemoryError("boom")
         val response = scala.concurrent.Promise[Response[Either[String, String]]]()
         val (scopeError, port) = runServer(endpoint.get.out(stringBody).handleSuccess(_ => throw error)) { binding =>
           response.completeWith(send(binding.port))
@@ -316,8 +325,10 @@ class NettySyncServerTest extends AsyncFunSuite with BeforeAndAfterAll {
         connectionRefused(port).unsafeRunSync() shouldBe true
         response.future.map(_.code shouldBe StatusCode.InternalServerError)
       }, {
-        val error = new LinkageError("boom")
-        Test("A fatal error in server logic ends the enclosing scope with that error, also when the server is stopped in a finalizer") {
+        val error = new OutOfMemoryError("boom")
+        Test(
+          s"An OutOfMemoryError ends the enclosing scope with it, also when the server is stopped in a finalizer (interruption: $interrupt)"
+        ) {
           val (scopeError, _) =
             runServerStoppedBy(start = server => useInScope(server.start())(_.stop()))(
               endpoint.get.out(stringBody).handleSuccess(_ => throw error)
@@ -325,7 +336,7 @@ class NettySyncServerTest extends AsyncFunSuite with BeforeAndAfterAll {
           scopeError shouldBe Some(error)
         }
       }, {
-        val error = new LinkageError("boom")
+        val error = new OutOfMemoryError("boom")
         val requestReceived = new CountDownLatch(1)
         val failRequest = new CountDownLatch(1)
         val failing = endpoint.get.out(stringBody).handleSuccess { _ =>
@@ -333,7 +344,7 @@ class NettySyncServerTest extends AsyncFunSuite with BeforeAndAfterAll {
           failRequest.await(10, TimeUnit.SECONDS).discard
           throw error
         }
-        Test("A fatal error in server logic while stopping ends the enclosing scope, and fails stop()") {
+        Test(s"An OutOfMemoryError in server logic while stopping ends the enclosing scope, and fails stop() (interruption: $interrupt)") {
           val response = scala.concurrent.Promise[Response[Either[String, String]]]()
           // not using IO or Future, which don't complete on fatal errors
           val stopResult = new CompletableFuture[Unit]()
@@ -355,7 +366,7 @@ class NettySyncServerTest extends AsyncFunSuite with BeforeAndAfterAll {
         }
       },
       {
-        val error = new LinkageError("boom")
+        val error = new OutOfMemoryError("boom")
         val slowReceived = new CountDownLatch(1)
         val slow = endpoint.get.in("slow").out(stringBody).handleSuccess { _ =>
           slowReceived.countDown()
@@ -363,7 +374,7 @@ class NettySyncServerTest extends AsyncFunSuite with BeforeAndAfterAll {
           "done"
         }
         val failing = endpoint.get.in("fail").out(stringBody).handleSuccess(_ => throw error)
-        Test("When the server's scope fails, the requests which it interrupts get a 500") {
+        Test(s"When the server's scope fails, the requests which it interrupts get a 500 (interruption: $interrupt)") {
           val slowResponse = scala.concurrent.Promise[Response[Either[String, String]]]()
           var slowArrived = false
           val (scopeError, _) = runServer(slow, failing) { binding =>
@@ -376,7 +387,54 @@ class NettySyncServerTest extends AsyncFunSuite with BeforeAndAfterAll {
           slowResponse.future.map(_.code shouldBe StatusCode.InternalServerError)
         }
       }
-    )
+    ) ++ List(new StackOverflowError("boom"), new LinkageError("boom"), new InterruptedException("boom")).map { error =>
+      val failing = endpoint.get.in(query[Boolean]("fail")).out(stringBody).handleSuccess(fail => if fail then throw error else "ok")
+      Test(s"${error.getClass.getSimpleName} in server logic only fails the request (interruption: $interrupt)") {
+        // fails instead of hanging; the scope fails if the server does
+        val outcome = tryAll(timeout(20.seconds)(abandonOnInterrupt(supervised {
+          val binding = NettySyncServer(options, config).addEndpoint(failing).start()
+          rawSocket(binding.port)
+            .use { socket =>
+              for {
+                _ <- sendRaw(socket, rawGet("/?fail=true"))
+                response1 <- readRawResponse(socket)
+                _ <- sendRaw(socket, rawGet("/?fail=false"))
+                response2 <- readRawResponse(socket)
+              } yield List(response1, response2)
+            }
+            .unsafeRunSync()
+        })))
+        outcome shouldBe Right(List((500, ""), (200, "ok")))
+      }
+    } ++ Option.when(interrupt) {
+      val started = new CountDownLatch(1)
+      val interrupted = new CountDownLatch(1)
+      val slow = endpoint.get.in("slow").out(stringBody).handleSuccess { _ =>
+        started.countDown()
+        try
+          Thread.sleep(15000)
+          "done"
+        catch
+          case e: InterruptedException =>
+            interrupted.countDown()
+            throw e
+      }
+      val hello = endpoint.get.in("hello").out(stringBody).handleSuccess(_ => "ok")
+      Test("A request cancelled by the client disconnecting, which interrupts its server logic, doesn't stop the server") {
+        // fails instead of hanging; the scope fails if the server does
+        val outcome = tryAll(timeout(20.seconds)(abandonOnInterrupt(supervised {
+          val binding = NettySyncServer(options, config).addEndpoints(List(slow, hello)).start()
+          rawSocket(binding.port)
+            .use(socket => sendRaw(socket, rawGet("/slow")) >> IO.blocking(started.await(10, TimeUnit.SECONDS)))
+            .void
+            .unsafeRunSync()
+          val wasInterrupted = interrupted.await(10, TimeUnit.SECONDS)
+          sleep(1.second) // giving the InterruptedException time to reach the server
+          (wasInterrupted, basicRequest.get(uri"http://localhost:${binding.port}/hello").send(backend).unsafeRunSync().body)
+        })))
+        outcome shouldBe Right((true, Right("ok")))
+      }
+    }
 
   /** Netty-only: RFC 9110 doesn't specify when exactly a 100 is sent with pipelining, or for a body that might be read later, and servers
     * differ. These test `TapirHttpStreamsServerHandler`, which is the same for all Netty interpreters, so they're run once, here, as they
