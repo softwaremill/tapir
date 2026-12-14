@@ -71,6 +71,12 @@ stopped gracefully (see [graceful shutdown](#graceful-shutdown)). Calling
 scope lasts for the whole application. Alternatively, start the server in a
 nested scope, which ends when the server should stop.
 
+If server logic fails with a `VirtualMachineError` other than a
+`StackOverflowError`, such as an `OutOfMemoryError`, the request gets a 500,
+then the server is stopped, and its scope fails with that error. Any other
+error, including `StackOverflowError` and `LinkageError`, only fails the
+request with a 500.
+
 ## Graceful shutdown
 
 When a server is stopped, e.g. using the binding's `stop()` method, it:
