@@ -1,22 +1,32 @@
 name: Dependencies cache
 description: >
-  Dependencies cache shared by all jobs, stored as a GitHub Actions cache entry. Only master saves it: each job uploads
-  the files it downloaded on top of the restored cache as an artifact, and a final job adds them all to the latest cache
-  and saves the result as a new entry. Jobs don't save caches themselves: each would contain only that job's downloads
-  (entries can't be merged), other branches can't use each other's caches, and the ~2GB entries would evict master's
-  cache.
+  Dependencies cache shared by all jobs, stored as GitHub Actions cache entries saved only on master. Each CI run:
+  1. `prefetch-deps` restores the latest master cache, runs `sbt update`, and uploads the added files as the
+  `deps-delta-prefetch` artifact;
+  2. the other jobs restore the latest master cache plus that artifact; on master, they also upload the files they
+  downloaded on their own (e.g. mima's previous versions, scripted's sbt) as `deps-delta-<job>` artifacts;
+  3. on master, `save-deps-cache` adds all `deps-delta-*` artifacts to the latest cache, and saves it as a new entry.
+  Prefetching makes one job download new dependencies (e.g. in update PRs), instead of every job in parallel, which
+  Maven Central rate-limits. Jobs don't save caches themselves: each would contain only that job's downloads (entries
+  can't be merged), other branches can't use each other's caches, and the ~3GB entries would evict master's cache.
 inputs:
   mode:
     description: >
-      `restore`: restores the latest cache saved on master, and sets the user agent for Maven Central downloads of the
-      next steps; use after setup-sbt.
-      `upload-delta`: on master, uploads the files the job added since `restore`; does nothing on other branches.
+      `restore`: restores the latest cache saved on master and (see `add-prefetched`) the files prefetched in this run,
+      and sets the user agent for Maven Central downloads of the next steps; use after setup-sbt.
+      `upload-delta`: on master (or with `all-branches`), uploads the files the job added since `restore`.
       `save`: adds the files uploaded by all jobs of this run to the latest cache, and saves it as a new entry; does
       nothing if there are no such files.
     default: restore
   name:
     description: For `upload-delta`, a name unique within the run (e.g. the job's name and matrix values)
     default: ''
+  all-branches:
+    description: For `upload-delta`, whether to upload also on other branches than master; `true` in `prefetch-deps`
+    default: 'false'
+  add-prefetched:
+    description: For `restore`, whether to add the files prefetched in this run; `false` in `prefetch-deps`
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -55,6 +65,22 @@ runs:
       path: ${{ steps.config.outputs.paths }}
       key: ${{ steps.config.outputs.key-prefix }}
       restore-keys: ${{ steps.config.outputs.key-prefix }}
+  - name: Download the prefetched files
+    # without them, the job downloads what it needs on its own
+    continue-on-error: true
+    if: inputs.mode == 'restore' && inputs.add-prefetched == 'true'
+    uses: actions/download-artifact@v8
+    with:
+      # a pattern, not a name: there's no artifact if nothing new was prefetched
+      pattern: deps-delta-prefetch
+      path: ${{ runner.temp }}/deps-prefetch
+      merge-multiple: true
+  - name: Add the prefetched files
+    if: inputs.mode == 'restore' && inputs.add-prefetched == 'true'
+    shell: bash
+    run: |
+      shopt -s nullglob
+      for f in "$RUNNER_TEMP"/deps-prefetch/*.tar; do tar -C "$HOME" -xf "$f"; done
   - name: Set the user agent
     if: inputs.mode == 'restore'
     shell: bash
@@ -74,7 +100,7 @@ runs:
   - name: Collect the added files
     continue-on-error: true
     id: collect
-    if: inputs.mode == 'upload-delta' && github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: inputs.mode == 'upload-delta' && (inputs.all-branches == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/master'))
     shell: bash
     run: ${{ github.action_path }}/../../scripts/deps-cache-delta.sh collect "$RUNNER_TEMP/deps-delta-${{ inputs.name }}.tar"
   - name: Upload the added files
@@ -87,6 +113,7 @@ runs:
       if-no-files-found: ignore
       retention-days: 1
       compression-level: 0
+      overwrite: true # when re-running a failed job
 
   - name: Add the files to the cache
     continue-on-error: true
