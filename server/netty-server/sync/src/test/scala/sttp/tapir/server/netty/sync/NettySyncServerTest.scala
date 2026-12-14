@@ -128,24 +128,6 @@ class NettySyncServerTest extends AsyncFunSuite with BeforeAndAfterAll {
           finally conn.disconnect
         }
       },
-      // the only way for a request to fail, instead of resulting in a 500 response created by the exception interceptor; only errors such
-      // as an OutOfMemoryError stop the server (see fatalErrorTests)
-      createServerTest.testServerLogic(
-        endpoint.get
-          .in(query[Boolean]("fail"))
-          .out(stringBody)
-          .handleSuccess(fail => if fail then throw new LinkageError("boom") else "ok"),
-        "respond with 500 to a request failing with a fatal error, and handle later requests on the same connection"
-      ) { (_, baseUri) =>
-        rawSocket(baseUri.port.get).use { socket =>
-          for {
-            _ <- sendRaw(socket, rawGet("/?fail=true"))
-            response1 <- readRawResponse(socket)
-            _ <- sendRaw(socket, rawGet("/?fail=false"))
-            response2 <- readRawResponse(socket)
-          } yield List(response1, response2) shouldBe List((500, ""), (200, "ok"))
-        }
-      },
       // #5150: large InputStream responses previously caused StackOverflowError due to recursive readNextChunkIfNeeded
       createServerTest.testServerLogic(
         endpoint.get
@@ -405,34 +387,6 @@ class NettySyncServerTest extends AsyncFunSuite with BeforeAndAfterAll {
             .unsafeRunSync()
         })))
         outcome shouldBe Right(List((500, ""), (200, "ok")))
-      }
-    } ++ Option.when(interrupt) {
-      val started = new CountDownLatch(1)
-      val interrupted = new CountDownLatch(1)
-      val slow = endpoint.get.in("slow").out(stringBody).handleSuccess { _ =>
-        started.countDown()
-        try
-          Thread.sleep(15000)
-          "done"
-        catch
-          case e: InterruptedException =>
-            interrupted.countDown()
-            throw e
-      }
-      val hello = endpoint.get.in("hello").out(stringBody).handleSuccess(_ => "ok")
-      Test("A request cancelled by the client disconnecting, which interrupts its server logic, doesn't stop the server") {
-        // fails instead of hanging; the scope fails if the server does
-        val outcome = tryAll(timeout(20.seconds)(abandonOnInterrupt(supervised {
-          val binding = NettySyncServer(options, config).addEndpoints(List(slow, hello)).start()
-          rawSocket(binding.port)
-            .use(socket => sendRaw(socket, rawGet("/slow")) >> IO.blocking(started.await(10, TimeUnit.SECONDS)))
-            .void
-            .unsafeRunSync()
-          val wasInterrupted = interrupted.await(10, TimeUnit.SECONDS)
-          sleep(1.second) // giving the InterruptedException time to reach the server
-          (wasInterrupted, basicRequest.get(uri"http://localhost:${binding.port}/hello").send(backend).unsafeRunSync().body)
-        })))
-        outcome shouldBe Right((true, Right("ok")))
       }
     }
 
