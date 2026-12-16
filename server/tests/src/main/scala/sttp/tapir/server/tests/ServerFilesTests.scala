@@ -312,7 +312,11 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
                 .get(uri"http://localhost:$port/test/f1")
                 .response(asStringAlways)
                 .send(backend)
-                .map(_.body shouldBe "ent")
+                .map { r =>
+                  r.code shouldBe StatusCode.PartialContent
+                  r.header(HeaderNames.ContentRange) shouldBe Some("bytes 7-9/10")
+                  r.body shouldBe "ent"
+                }
             }
             .unsafeToFuture()
         }
@@ -344,6 +348,7 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
                 .response(asStringAlways)
                 .send(backend)
                 .map { r =>
+                  r.header(HeaderNames.ContentRange) shouldBe Some("bytes 100000-299999/300000")
                   r.body.length shouldBe 200000
                   r.body.head shouldBe 'x'
                 }
@@ -361,6 +366,7 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
                 .response(asStringAlways)
                 .send(backend)
                 .map { r =>
+                  r.header(HeaderNames.ContentRange) shouldBe Some("bytes 200000-299999/300000")
                   r.body.length shouldBe 100000
                   r.body.head shouldBe 'x'
                 }
@@ -438,7 +444,11 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
               .headers(Header(HeaderNames.Range, "bytes=-3"))
               .response(asStringAlways)
               .send(backend)
-              .map(_.body shouldBe "e 1")
+              .map { r =>
+                r.code shouldBe StatusCode.PartialContent
+                r.header(HeaderNames.ContentRange) shouldBe Some("bytes 7-9/10")
+                r.body shouldBe "e 1"
+              }
           }
           .unsafeToFuture()
       },
