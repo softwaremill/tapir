@@ -5,7 +5,6 @@ import sttp.model.headers.ETag
 import sttp.monad.MonadError
 import sttp.monad.syntax._
 import sttp.tapir.{FileRange, RangeValue}
-import sttp.tapir.internal.ByteRanges
 
 import java.io.File
 import java.nio.file.{LinkOption, Path, Paths}
@@ -65,7 +64,7 @@ object Files {
             filesInput.range match {
               case Some(range) =>
                 val fileSize = realResolvedPath.toFile.length()
-                ByteRanges.resolve(range, fileSize) match {
+                range.resolve(fileSize).map(r => RangeValue(r.start, r.end, fileSize)) match {
                   case Some(rangeValue) =>
                     rangeFileOutput(filesInput, realResolvedPath, options.calculateETag(m), rangeValue).map(Right(_))
                   case None => (Left(StaticErrorOutput.RangeNotSatisfiable): Either[StaticErrorOutput, StaticOutput[FileRange]]).unit

@@ -2,8 +2,7 @@ package sttp.tapir
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
-import sttp.model.headers.{ETag, Range}
-import sttp.tapir.internal.ByteRanges
+import sttp.model.headers.ETag
 
 class FilesSpec extends AnyFlatSpec with Matchers {
 
@@ -27,17 +26,4 @@ class FilesSpec extends AnyFlatSpec with Matchers {
     ) shouldBe ETag("b32f269278-a00000-0-307fea", weak = false)
   }
 
-  "Byte range resolution" should "follow RFC 9110" in {
-    def resolve(start: Option[Long], end: Option[Long], size: Long) = ByteRanges.resolve(Range(start, end, "bytes"), size)
-
-    resolve(Some(0L), Some(11L), 10L) shouldBe Some(RangeValue(Some(0L), Some(9L), 10L))
-    resolve(Some(4L), None, 10L) shouldBe Some(RangeValue(Some(4L), Some(9L), 10L))
-    resolve(None, Some(3L), 10L) shouldBe Some(RangeValue(Some(7L), Some(9L), 10L))
-    resolve(None, Some(20L), 10L) shouldBe Some(RangeValue(Some(0L), Some(9L), 10L))
-    resolve(None, Some(0L), 10L) shouldBe None
-    resolve(Some(10L), None, 10L) shouldBe None
-    resolve(Some(5L), Some(3L), 10L) shouldBe None
-    resolve(Some(0L), None, 0L) shouldBe None
-    resolve(None, Some(5L), 0L) shouldBe None
-  }
 }

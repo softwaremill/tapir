@@ -7,7 +7,6 @@ import sttp.monad.MonadError
 import sttp.monad.syntax._
 import sttp.tapir.FileRange
 import sttp.tapir.RangeValue
-import sttp.tapir.internal.ByteRanges
 
 import java.io.File
 import java.net.URL
@@ -138,7 +137,7 @@ object Files {
           input.range match {
             case Some(range) =>
               val fileSize = url.openConnection().getContentLengthLong()
-              ByteRanges.resolve(range, fileSize) match {
+              range.resolve(fileSize).map(r => RangeValue(r.start, r.end, fileSize)) match {
                 case Some(rangeValue) =>
                   rangeFileOutput(input, url, options.calculateETag(m)(Some(rangeValue)), rangeValue, contentType, urlToResultFn)
                     .map(Right(_))
