@@ -19,6 +19,7 @@ import java.io.File
 import java.nio.file.{Files, StandardOpenOption}
 import java.util.Comparator
 import scala.concurrent.Future
+import scala.concurrent.duration._
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
 import java.util.zip.GZIPInputStream
@@ -289,6 +290,33 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
             .unsafeToFuture()
         }
       },
+      Test("should serve another request after a range request which ends before the end of the file") {
+        withTestFilesDirectory { testDir =>
+          serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
+            .use { port =>
+              def send(request: PartialRequest[Either[String, String]]) =
+                request.get(uri"http://localhost:$port/test/f1").readTimeout(5.seconds).response(asStringAlways).send(backend)
+
+              send(basicRequest.header(HeaderNames.Range, "bytes=0-0")).map(_.body shouldBe "f") >>
+                send(basicRequest).map(_.body shouldBe "f1 content")
+            }
+            .unsafeToFuture()
+        }
+      },
+      Test("should return the last bytes of a file for a suffix range") {
+        withTestFilesDirectory { testDir =>
+          serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
+            .use { port =>
+              basicRequest
+                .headers(Header(HeaderNames.Range, "bytes=-3"))
+                .get(uri"http://localhost:$port/test/f1")
+                .response(asStringAlways)
+                .send(backend)
+                .map(_.body shouldBe "ent")
+            }
+            .unsafeToFuture()
+        }
+      },
       Test("should return bytes 100000-200000 from file") {
         withTestFilesDirectory { testDir =>
           serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
@@ -399,6 +427,18 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
               .response(asStringAlways)
               .send(backend)
               .map(_.body shouldBe "ce ")
+          }
+          .unsafeToFuture()
+      },
+      Test("should return the last bytes of a resource for a suffix range") {
+        serveRoute(staticResourceGetServerEndpoint[F](emptyInput)(classLoader, "test/r1.txt"))
+          .use { port =>
+            basicRequest
+              .get(uri"http://localhost:$port")
+              .headers(Header(HeaderNames.Range, "bytes=-3"))
+              .response(asStringAlways)
+              .send(backend)
+              .map(_.body shouldBe "e 1")
           }
           .unsafeToFuture()
       },

@@ -25,7 +25,9 @@ class InputStreamSyncPublisher(
       extends Subscription {
     private lazy val stream: InputStream = range.inputStreamFromRangeStart()
     private val demand = new AtomicLong(0L)
-    private val position = new AtomicLong(range.range.flatMap(_.start).getOrElse(0L))
+    // [start, end) bounds of the bytes to send; suffix ranges (`bytes=-n`) are resolved by `startAndEnd`
+    private val (start, end) = range.range.flatMap(_.startAndEnd).getOrElse((0L, Long.MaxValue))
+    private val position = new AtomicLong(start)
     private val isCompleted = new AtomicBoolean(false)
     private val readingInProgress = new AtomicBoolean(false)
 
@@ -52,10 +54,7 @@ class InputStreamSyncPublisher(
           var continue = true
           while (continue) {
             val pos = position.get()
-            val expectedBytes: Int = range.range.flatMap(_.end) match {
-              case Some(endPos) if pos + chunkSize > endPos => (endPos - pos + 1).toInt
-              case _                                        => chunkSize
-            }
+            val expectedBytes: Int = Math.min(chunkSize.toLong, end - pos).toInt
             val bytes = stream.readNBytes(expectedBytes)
             val bytesRead = bytes.length
             if (bytesRead == 0) {
