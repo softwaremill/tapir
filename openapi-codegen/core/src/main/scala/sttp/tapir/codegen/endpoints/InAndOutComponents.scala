@@ -60,6 +60,20 @@ object InAndOutComponents {
   private def mkWrapTypeHelper(representAsSome: Boolean, position: Position)(s: String): String =
     if (representAsSome && position != Position.Request) s"Option[$s]" else s
 
+  def isStreaming(position: Position, tapirCodegenDirectives: Set[String]): Boolean =
+    (tapirCodegenDirectives.contains(forceStreaming) && position != Err) ||
+      (tapirCodegenDirectives.contains(forceReqStreaming) && position == Request) ||
+      (tapirCodegenDirectives.contains(forceRespStreaming) && position == Response)
+
+  def isEager(position: Position, defaultEager: Boolean, tapirCodegenDirectives: Set[String]): Boolean =
+    !isStreaming(position, tapirCodegenDirectives) && (defaultEager ||
+      position == Err ||
+      (tapirCodegenDirectives.contains(forceEager) && position != Err) ||
+      (tapirCodegenDirectives.contains(forceReqEager) && position == Request) ||
+      (tapirCodegenDirectives.contains(forceRespEager) && position == Response))
+
+
+
   private[endpoints] def contentTypeMapper(
       contentType: String,
       schema: OpenapiSchemaType,
@@ -91,14 +105,8 @@ object InAndOutComponents {
         .getOrElse("")
     }
     def v(r: Boolean) = vRef(schema, r)
-    val streaming = (tapirCodegenDirectives.contains(forceStreaming) && position != Err) ||
-      (tapirCodegenDirectives.contains(forceReqStreaming) && position == Request) ||
-      (tapirCodegenDirectives.contains(forceRespStreaming) && position == Response)
-    val eager = !streaming && (defaultEager ||
-      position == Err ||
-      (tapirCodegenDirectives.contains(forceEager) && position != Err) ||
-      (tapirCodegenDirectives.contains(forceReqEager) && position == Request) ||
-      (tapirCodegenDirectives.contains(forceRespEager) && position == Response))
+    val streaming = isStreaming(position, tapirCodegenDirectives)
+    val eager = isEager(position, defaultEager, tapirCodegenDirectives)
     def mkMapContentType(i: String, t: String) = MappedContentType(wrapHelper(i), wrapTypeHelper(t))
     contentType match {
       case any if streaming =>

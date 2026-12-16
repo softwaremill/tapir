@@ -137,10 +137,6 @@ object TapirGeneratedEndpoints {
     foo: String,
     bar: Option[java.util.UUID] = None
   )
-  case class GetForceEagerResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   case class GetForceStreamingRequest (
     foo: String,
     bar: Option[java.util.UUID] = None
@@ -183,10 +179,6 @@ object TapirGeneratedEndpoints {
   case class ObjectWithInlineEnum2 (
     inlineEnum: ObjectWithInlineEnum2InlineEnum
   ) extends AnyObjectWithInlineEnum
-  case class PatchForceEagerRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   case class PatchForceEagerResponse (
     foo: String,
     bar: Option[java.util.UUID] = None
@@ -220,14 +212,6 @@ object TapirGeneratedEndpoints {
     bar: Option[java.util.UUID] = None
   )
   case class PostInlineSimpleObjectResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PutForceEagerRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PutForceEagerResponse (
     foo: String,
     bar: Option[java.util.UUID] = None
   )
@@ -341,11 +325,10 @@ object TapirGeneratedEndpoints {
   sealed trait PutHeadersTestsResponseHeader
   case class PutHeadersTestsResponseHeader200(`Content-Disposition`: String) extends PutHeadersTestsResponseHeader
   case object PutHeadersTestsResponseHeader204 extends PutHeadersTestsResponseHeader
-  
+
   sealed trait PostHeadersTestsResponseHeader
   case class PostHeadersTestsResponseHeader200(`Content-Disposition`: String) extends PostHeadersTestsResponseHeader
   case object PostHeadersTestsResponseHeader204 extends PostHeadersTestsResponseHeader
-  
   
   sealed trait GetForceStreamingBodyOut extends Product with java.io.Serializable {
     def `application/json`: () => GetForceStreamingResponse = () => throw new RuntimeException("Body for content type application/json not provided")
@@ -362,7 +345,6 @@ object TapirGeneratedEndpoints {
     override def `text/plain`: () => String = () => value
   }
   
-  
   sealed trait PostForceStreamingBodyOut extends Product with java.io.Serializable {
     def `application/json`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => throw new RuntimeException("Body for content type application/json not provided")
     def `text/plain`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => throw new RuntimeException("Body for content type text/plain not provided")
@@ -378,7 +360,6 @@ object TapirGeneratedEndpoints {
     override def `text/plain`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => value
   }
   
-  
   sealed trait PatchForceStreamingBodyOut extends Product with java.io.Serializable {
     def `application/json`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => throw new RuntimeException("Body for content type application/json not provided")
     def `text/plain`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => throw new RuntimeException("Body for content type text/plain not provided")
@@ -393,7 +374,6 @@ object TapirGeneratedEndpoints {
   case class PatchForceStreamingBody1Out(value: sttp.capabilities.pekko.PekkoStreams.BinaryStream) extends PatchForceStreamingBodyOut{
     override def `text/plain`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => value
   }
-  
   sealed trait PutInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
   sealed trait DeleteInlineSimpleObjectResponseCode extends StatusCodeDisambig
   sealed trait DeleteInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
@@ -628,7 +608,7 @@ object TapirGeneratedEndpoints {
       .in(("headers" / "tests"))
       .securityIn(auth.oauth2.implicitFlow("https://petstore3.swagger.io/oauth/authorize", None))
       .out(statusCode(sttp.model.StatusCode(302)).description("response").and(header[Option[String]]("foo").description("a description")))
-  
+
   type PutHeadersTestsEndpoint = Endpoint[String, Unit, Unit, (Option[String], PutHeadersTestsResponseHeader), Any]
   lazy val putHeadersTests: PutHeadersTestsEndpoint =
     endpoint
@@ -649,7 +629,7 @@ object TapirGeneratedEndpoints {
         oneOfVariantValueMatcher(sttp.model.StatusCode(200), EndpointIO.Body(RawBodyType.ByteArrayBody, Codec.id[Array[Byte], `application/pdfCodecFormat`](`application/pdfCodecFormat`(), Schema.schemaForByteArray), EndpointIO.Info.empty).map(Option(_))(_.orNull).description("Strict bin response with a header").and(header[String]("Content-Disposition").description("").map(PostHeadersTestsResponseHeader200(_))(_.`Content-Disposition`))){ case (Some(_: Array[Byte]), (_: PostHeadersTestsResponseHeader200)) => true },
         oneOfVariantValueMatcher(sttp.model.StatusCode(204), emptyOutputAs(None).description("Nothing to do").and(emptyOutputAs(PostHeadersTestsResponseHeader204))){ case (None, PostHeadersTestsResponseHeader204) => true}))
       .attribute[TapirCodegenDirectivesExtension](tapirCodegenDirectivesExtensionKey, Vector("force-resp-body-eager"))
-  
+
   type GetPatternRestrictedObjectEndpoint = Endpoint[String, (String, Option[String], String, Option[String], String), Unit, String, Any]
   lazy val getPatternRestrictedObject: GetPatternRestrictedObjectEndpoint =
     endpoint
