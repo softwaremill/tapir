@@ -12,6 +12,8 @@ import sttp.tapir.server.netty.internal._
 import sttp.tapir.{FileRange, WebSocketBodyOutput}
 
 import java.io.InputStream
+import java.nio.channels.{Channels, FileChannel}
+import java.nio.file.StandardOpenOption
 import io.netty.channel.ChannelHandlerContext
 
 private[zio] object ZioStreamCompatible {
@@ -23,11 +25,16 @@ private[zio] object ZioStreamCompatible {
       override def fromFile(fileRange: FileRange, chunkSize: Int): streams.BinaryStream = {
         fileRange.range
           .flatMap(r =>
-            r.startAndEnd.map { case (fStart, _) =>
+            r.startAndEnd.map { case (start, end) =>
               ZStream
-                .fromPath(fileRange.file.toPath, chunkSize)
-                .drop(fStart.toInt)
-                .take(r.contentLength)
+                .fromInputStreamScoped(
+                  ZIO.fromAutoCloseable(ZIO.attemptBlockingIO {
+                    val channel = FileChannel.open(fileRange.file.toPath, StandardOpenOption.READ)
+                    Channels.newInputStream(channel.position(start))
+                  }),
+                  chunkSize
+                )
+                .take(end - start)
             }
           )
           .getOrElse(
