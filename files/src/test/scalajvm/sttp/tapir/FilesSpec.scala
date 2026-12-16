@@ -25,4 +25,5 @@ class FilesSpec extends AnyFlatSpec with Matchers {
       range = Some(RangeValue(start = None, end = Some(3178474L), fileSize = 3178474L))
     ) shouldBe ETag("b32f269278-a00000-0-307fea", weak = false)
   }
+
 }

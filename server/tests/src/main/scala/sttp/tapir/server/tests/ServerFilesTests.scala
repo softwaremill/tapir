@@ -42,6 +42,18 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
     .response(asStringAlways)
     .send(backend)
 
+  private def getRange(port: Int, path: List[String], range: String): IO[Response[String]] = basicRequest
+    .headers(Header(HeaderNames.Range, range))
+    .get(uri"http://localhost:$port/$path")
+    .response(asStringAlways)
+    .send(backend)
+
+  private def checkPartial(r: Response[String], expectedBody: String, expectedContentRange: String) = {
+    r.code shouldBe StatusCode.PartialContent
+    r.body shouldBe expectedBody
+    r.header(HeaderNames.ContentRange) shouldBe Some(expectedContentRange)
+  }
+
   private val classLoader = classOf[ServerFilesTests[F, OPTIONS, ROUTE]].getClassLoader
 
   private def checkContentLengthInHeadResponse(headers: Seq[Header], expectedLength: String) = {
@@ -234,17 +246,38 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
             .unsafeToFuture()
         }
       },
-      Test("should return 416 if over range") {
+      Test("should clamp the range end to the file size (RFC9110)") {
         withTestFilesDirectory { testDir =>
           serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
-            .use { port =>
-              basicRequest
-                .headers(Header(HeaderNames.Range, "bytes=0-11"))
-                .get(uri"http://localhost:$port/test/f2")
-                .response(asStringAlways)
-                .send(backend)
-                .map(_.code shouldBe StatusCode.RangeNotSatisfiable)
-            }
+            .use { port => getRange(port, List("test", "f1"), "bytes=0-11").map(checkPartial(_, "f1 content", "bytes 0-9/10")) }
+            .unsafeToFuture()
+        }
+      },
+      Test("should return the content range for an open-ended range (RFC9110)") {
+        withTestFilesDirectory { testDir =>
+          serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
+            .use { port => getRange(port, List("test", "f1"), "bytes=4-").map(checkPartial(_, "ontent", "bytes 4-9/10")) }
+            .unsafeToFuture()
+        }
+      },
+      Test("should return the whole file for a suffix range longer than the file (RFC9110)") {
+        withTestFilesDirectory { testDir =>
+          serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
+            .use { port => getRange(port, List("test", "f1"), "bytes=-20").map(checkPartial(_, "f1 content", "bytes 0-9/10")) }
+            .unsafeToFuture()
+        }
+      },
+      Test("should return 416 for a range starting at the file size (RFC9110)") {
+        withTestFilesDirectory { testDir =>
+          serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
+            .use { port => getRange(port, List("test", "f1"), "bytes=10-").map(_.code shouldBe StatusCode.RangeNotSatisfiable) }
+            .unsafeToFuture()
+        }
+      },
+      Test("should return 416 for an empty suffix range (RFC9110)") {
+        withTestFilesDirectory { testDir =>
+          serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
+            .use { port => getRange(port, List("test", "f1"), "bytes=-0").map(_.code shouldBe StatusCode.RangeNotSatisfiable) }
             .unsafeToFuture()
         }
       },
@@ -434,6 +467,16 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
               .send(backend)
               .map(_.body shouldBe "ce ")
           }
+          .unsafeToFuture()
+      },
+      Test("should clamp the resource range end to the resource size (RFC9110)") {
+        serveRoute(staticResourceGetServerEndpoint[F](emptyInput)(classLoader, "test/r1.txt"))
+          .use { port => getRange(port, Nil, "bytes=6-100").map(checkPartial(_, "ce 1", "bytes 6-9/10")) }
+          .unsafeToFuture()
+      },
+      Test("should return the whole resource for a suffix range longer than the resource (RFC9110)") {
+        serveRoute(staticResourceGetServerEndpoint[F](emptyInput)(classLoader, "test/r1.txt"))
+          .use { port => getRange(port, Nil, "bytes=-20").map(checkPartial(_, "Resource 1", "bytes 0-9/10")) }
           .unsafeToFuture()
       },
       Test("should return the last bytes of a resource for a suffix range") {

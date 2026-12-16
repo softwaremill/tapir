@@ -137,11 +137,12 @@ object Files {
           input.range match {
             case Some(range) =>
               val fileSize = url.openConnection().getContentLengthLong()
-              if (range.isValid(fileSize)) {
-                val rangeValue = RangeValue(range.start, range.end, fileSize)
-                rangeFileOutput(input, url, options.calculateETag(m)(Some(rangeValue)), rangeValue, contentType, urlToResultFn)
-                  .map(Right(_))
-              } else (Left(StaticErrorOutput.RangeNotSatisfiable): Either[StaticErrorOutput, StaticOutput[R]]).unit
+              range.resolve(fileSize).map(r => RangeValue(r.start, r.end, fileSize)) match {
+                case Some(rangeValue) =>
+                  rangeFileOutput(input, url, options.calculateETag(m)(Some(rangeValue)), rangeValue, contentType, urlToResultFn)
+                    .map(Right(_))
+                case None => (Left(StaticErrorOutput.RangeNotSatisfiable): Either[StaticErrorOutput, StaticOutput[R]]).unit
+              }
             case None =>
               wholeFileOutput(input, url, options.calculateETag(m)(None), contentType, contentEncoding, urlToResultFn).map(Right(_))
           }
