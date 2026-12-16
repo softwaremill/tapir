@@ -35,14 +35,14 @@ object SimpleTypes {
         ("ByteString", nb)
       case OpenapiSchemaAny(nb, t) =>
         (AnyType.toCirceTpe(t), nb)
-      case OpenapiSchemaRef(t) =>
+      case OpenapiSchemaRef(t, nb) =>
         // The ref target is spliced raw as a type identifier here, and this is the single choke point through which
         // every $ref (in component schemas, parameters — method- and path-level, resolved or component-indirected —
         // request/response bodies, and response headers) becomes a type. Validate it here rather than relying on
         // every document location being enumerated by NameValidation. See GHSA-gpcc-36pq-8qxr.
         val name = t.split('/').last
         NameValidation.validateName("schema $ref", name)
-        (name, false)
+        (name, nb)
       case x => throw new NotImplementedError(s"Not all simple types supported! Found $x")
     }
   }

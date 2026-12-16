@@ -84,6 +84,18 @@ object TapirGeneratedEndpoints {
   case class NotNullableThingy (
     uuid: java.util.UUID
   )
+  case class PostInlineSimpleObjectRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutInlineSimpleObjectRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutInlineSimpleObjectResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
   case class SubtypeWithD1 (
     s: String,
     i: Option[Int] = None,
@@ -120,20 +132,7 @@ object TapirGeneratedEndpoints {
   case class AardvarkAbrdvark(v: Abrdvark) extends Aardvark
   case class AardvarkAcrdvark(v: Acrdvark) extends Aardvark
   sealed trait StatusCodeDisambig
-  case class PutInlineSimpleObjectRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PutInlineSimpleObjectResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   sealed trait PutInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
-
-  case class PostInlineSimpleObjectRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   sealed trait DeleteInlineSimpleObjectResponseCode extends StatusCodeDisambig
   sealed trait DeleteInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
 

@@ -190,6 +190,11 @@ none
 ===================== ========================================================================================
 ```
 
+### Inline schemas
+
+Objects, enums and `oneOf`s declared inline will attempt to create types with increasingly-nested names (e.g. a property
+`bar` of `Foo` is named `FooBar`). In case of clashes, you'll need to extract one to a 'ref' with a unique name.
+
 ### Limitations
 
 Currently, string-like enums in Scala 2 depend upon the enumeratum library (`"com.beachape" %% "enumeratum"`).

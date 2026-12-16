@@ -449,7 +449,8 @@ class ClassDefinitionGenerator {
 
       val parents = adtInheritanceMap.getOrElse(schemaKey, Nil) match {
         case Nil => ""
-        case ps  => ps.map(_._1).mkString(" extends ", " with ", "")
+        // sorted, as the order in which the oneOfs are found otherwise depends on the scala version the generator is running on
+        case ps => ps.map(_._1).sorted.mkString(" extends ", " with ", "")
       }
       val discriminatorDefFields = adtInheritanceMap
         .getOrElse(schemaKey, Nil)

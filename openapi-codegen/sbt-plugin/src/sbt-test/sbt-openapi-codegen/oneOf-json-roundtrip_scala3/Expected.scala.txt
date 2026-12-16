@@ -93,6 +93,14 @@ object TapirGeneratedEndpoints {
   enum AnEnum derives org.latestbit.circe.adt.codec.JsonTaggedAdt.PureCodec {
     case Foo, Bar, Baz
   }
+  
+  enum ObjectWithInlineEnum2InlineEnum derives org.latestbit.circe.adt.codec.JsonTaggedAdt.PureCodec {
+    case bar1, bar2
+  }
+  
+  enum ObjectWithInlineEnumInlineEnum derives org.latestbit.circe.adt.codec.JsonTaggedAdt.PureCodec {
+    case foo1, foo2, foo3, foo4
+  }
   case class NotNullableThingy (
     uuid: java.util.UUID
   )
@@ -100,17 +108,21 @@ object TapirGeneratedEndpoints {
     id: java.util.UUID,
     inlineEnum: ObjectWithInlineEnumInlineEnum
   ) extends AnyObjectWithInlineEnum
-
-  enum ObjectWithInlineEnumInlineEnum derives org.latestbit.circe.adt.codec.JsonTaggedAdt.PureCodec {
-    case foo1, foo2, foo3, foo4
-  }
   case class ObjectWithInlineEnum2 (
     inlineEnum: ObjectWithInlineEnum2InlineEnum
   ) extends AnyObjectWithInlineEnum
-
-  enum ObjectWithInlineEnum2InlineEnum derives org.latestbit.circe.adt.codec.JsonTaggedAdt.PureCodec {
-    case bar1, bar2
-  }
+  case class PostInlineSimpleObjectRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutInlineSimpleObjectRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutInlineSimpleObjectResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
   case class SubtypeWithD1 (
     s: String,
     i: Option[Int] = None,
@@ -139,21 +151,7 @@ object TapirGeneratedEndpoints {
   sealed trait StatusCodeDisambig
   sealed trait GetInlineSimpleObjectResponseCode extends StatusCodeDisambig
   sealed trait GetInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
-
-  case class PutInlineSimpleObjectRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PutInlineSimpleObjectResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   sealed trait PutInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
-
-  case class PostInlineSimpleObjectRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   sealed trait DeleteInlineSimpleObjectResponseCode extends StatusCodeDisambig
   sealed trait DeleteInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
 
