@@ -7,6 +7,7 @@ case class FileRange(file: TapirFile, range: Option[RangeValue] = None)
 
 case class RangeValue(start: Option[Long], end: Option[Long], fileSize: Long) {
   def toContentRange: ContentRange =
+    // the header's end is the last byte sent (inclusive, RFC 9110 §14.4), while `startAndEnd`'s end is exclusive
     ContentRange(ContentRangeUnits.Bytes, startAndEnd.map { case (s, endExclusive) => (s, endExclusive - 1) }, Some(fileSize))
 
   def contentLength: Long = (start, end) match {
