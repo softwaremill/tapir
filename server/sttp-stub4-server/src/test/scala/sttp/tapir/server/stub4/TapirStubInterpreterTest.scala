@@ -503,11 +503,11 @@ class TapirStubInterpreterTest extends AnyFlatSpec with Matchers {
     new String(inputStreamToByteArray(response.toOption.get.inputStream())) shouldBe "ell"
   }
 
-  it should "return an input stream range body, reading from the head when the range has no start" in {
+  it should "return an input stream range body, reading from the tail when the range has no start" in {
     // given
     val content = "hello"
     val e = endpoint.get.in("stream-range").out(inputStreamRangeBody)
-    // 2 bytes, without a start
+    // the last 2 bytes
     val range = RangeValue(None, Some(2), content.length.toLong)
 
     val server = TapirSyncStubInterpreter()
@@ -519,9 +519,8 @@ class TapirStubInterpreterTest extends AnyFlatSpec with Matchers {
     // when
     val response = SttpClientInterpreter().toClientThrowDecodeFailures(e, None, server)(())
 
-    // then: as in the server interpreters, a stream without a range start is read from its head - unlike a file, which
-    // is read from its tail (see `RangeValue.startAndEnd` vs `InputStreamRange.inputStreamFromRangeStart`)
-    new String(inputStreamToByteArray(response.toOption.get.inputStream())) shouldBe "he"
+    // then: a range without a start is a suffix range, i.e. the last 2 bytes
+    new String(inputStreamToByteArray(response.toOption.get.inputStream())) shouldBe "lo"
   }
 
   it should "return an input stream range body, applying a range without an end" in {

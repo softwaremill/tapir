@@ -4,9 +4,9 @@ import io.netty.handler.codec.http.HttpContent
 import org.reactivestreams.{Subscriber, Subscription}
 import org.scalatest.freespec.AnyFreeSpec
 import org.scalatest.matchers.should.Matchers
-import sttp.tapir.InputStreamRange
+import sttp.tapir.{InputStreamRange, RangeValue}
 
-import java.io.ByteArrayInputStream
+import java.io.{ByteArrayInputStream, ByteArrayOutputStream}
 import java.util.concurrent.atomic.{AtomicLong, AtomicReference}
 
 // #5150
@@ -77,5 +77,26 @@ class InputStreamSyncPublisherTest extends AnyFreeSpec with Matchers {
       case Right(bytes) =>
         bytes shouldBe dataSize.toLong
     }
+  }
+
+  "InputStreamSyncPublisher should publish the last bytes of the stream for a suffix range" in {
+    val data = Array.tabulate[Byte](100)(_.toByte)
+    val range = InputStreamRange(() => new ByteArrayInputStream(data), range = Some(RangeValue(None, Some(5), data.length.toLong)))
+    val out = new ByteArrayOutputStream()
+    val completed = new AtomicReference[Either[Throwable, Unit]](null)
+
+    // the publisher is synchronous: all signals are delivered before subscribe returns
+    new InputStreamSyncPublisher(range, chunkSize = 16).subscribe(new Subscriber[HttpContent] {
+      override def onSubscribe(s: Subscription): Unit = s.request(Long.MaxValue)
+      override def onNext(t: HttpContent): Unit = {
+        t.content().readBytes(out, t.content().readableBytes())
+        t.release(): Unit
+      }
+      override def onError(t: Throwable): Unit = completed.set(Left(t))
+      override def onComplete(): Unit = completed.set(Right(()))
+    })
+
+    completed.get() shouldBe Right(())
+    out.toByteArray shouldBe data.slice(95, 100)
   }
 }
