@@ -89,12 +89,14 @@ object Files {
     def resolveRec(path: List[String], default: Option[List[String]]): Either[StaticErrorOutput, ResolvedUrl] = {
       val resolved = path.foldLeft(systemPath)(_.resolve(_))
       val resolvedGzipped = resolveGzipSibling(resolved)
-      if (useGzippedIfAvailable(input, options) && JFiles.exists(resolvedGzipped, LinkOption.NOFOLLOW_LINKS)) {
-        val realRequestedPath = resolvedGzipped.toRealPath(LinkOption.NOFOLLOW_LINKS)
-        if (!realRequestedPath.startsWith(resolvedGzipped))
-          LeftUrlNotFound
-        else
-          Right(ResolvedUrl(realRequestedPath.toUri.toURL, contentTypeFromName(resolved.getFileName.toString), Some("gzip")))
+      // lazy: toRealPath throws if the file doesn't exist
+      lazy val realGzippedPath = resolvedGzipped.toRealPath(LinkOption.NOFOLLOW_LINKS)
+      if (
+        useGzippedIfAvailable(input, options) && JFiles.exists(resolvedGzipped, LinkOption.NOFOLLOW_LINKS) &&
+        // a .gz sibling outside the system path (e.g. `root.gz` when the root is requested) is ignored, not rejected
+        realGzippedPath.startsWith(systemPath)
+      ) {
+        Right(ResolvedUrl(realGzippedPath.toUri.toURL, contentTypeFromName(resolved.getFileName.toString), Some("gzip")))
       } else {
         if (!JFiles.exists(resolved, LinkOption.NOFOLLOW_LINKS)) {
           default match {

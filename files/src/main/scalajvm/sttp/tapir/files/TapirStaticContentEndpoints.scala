@@ -10,16 +10,22 @@ import sttp.monad.MonadError
 import sttp.tapir._
 import sttp.tapir.server.ServerEndpoint
 
+import java.nio.file.Paths
 import java.time.Instant
 
 /** Static content endpoints, including files and resources. */
 trait TapirStaticContentEndpoints {
   // we can't use oneOfVariant and mapTo, since mapTo doesn't work with body fields of type T
 
-  private val pathsWithoutDots: EndpointInput[List[String]] =
+  private val relativePaths: EndpointInput[List[String]] =
     paths.mapDecode(ps =>
-      // a single path segment might contain / as well
-      if (ps.exists(p => p == "" || p == "." || p == ".." || p.startsWith("../") || p.endsWith("/..") || p.contains("/../")))
+      // a single path segment might contain / as well; a segment with a root (e.g. a %2F-encoded "/etc/passwd", or "C:\..." / "\..."
+      // on Windows) would replace the system path when resolved; Paths.get throwing on invalid paths becomes a decode failure
+      if (
+        ps.exists(p =>
+          p == "" || p == "." || p == ".." || p.startsWith("../") || p.endsWith("/..") || p.contains("/../") || Paths.get(p).getRoot != null
+        )
+      )
         DecodeResult.Error(ps.mkString("/"), new RuntimeException(s"Incorrect path: ${ps.mkString("/")}"))
       else DecodeResult.Value(ps)
     )(identity)
@@ -57,7 +63,7 @@ trait TapirStaticContentEndpoints {
   ): PublicEndpoint[StaticInput, StaticErrorOutput, StaticOutput[T], Any] = {
     method
       .in(
-        pathsWithoutDots
+        relativePaths
           .and(ifNoneMatchHeader)
           .and(ifModifiedSinceHeader)
           .and(rangeHeader)

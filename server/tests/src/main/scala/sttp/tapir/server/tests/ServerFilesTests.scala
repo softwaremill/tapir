@@ -452,6 +452,24 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
             .unsafeToFuture()
         }
       },
+      Test("should reject an absolute path segment, when pre-gzipped files are enabled") {
+        withTestFilesDirectory { testDir =>
+          serveRoute(
+            staticFilesGetServerEndpoint[F](emptyInput)(testDir.getAbsolutePath + "/d1", FilesOptions.default.withUseGzippedIfAvailable)
+          )
+            .use { port =>
+              // the / characters are sent as %2F, so the absolute path is a single segment
+              val outside = testDir.toPath.resolve("img.gif").toString
+              emptyRequest
+                .acceptEncoding("gzip")
+                .get(uri"http://localhost:$port/${List(outside)}")
+                .response(asStringAlways)
+                .send(backend)
+                .map(_.code shouldBe StatusCode.BadRequest)
+            }
+            .unsafeToFuture()
+        }
+      },
       Test("should serve a single resource") {
         serveRoute(staticResourceGetServerEndpoint[F](emptyInput)(classLoader, "test/r1.txt"))
           .use { port => get(port, Nil).map(_.body shouldBe "Resource 1") }
