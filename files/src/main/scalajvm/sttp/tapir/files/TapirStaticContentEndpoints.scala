@@ -17,7 +17,7 @@ import java.time.Instant
 trait TapirStaticContentEndpoints {
   // we can't use oneOfVariant and mapTo, since mapTo doesn't work with body fields of type T
 
-  private val pathsWithoutDots: EndpointInput[List[String]] =
+  private val relativePaths: EndpointInput[List[String]] =
     paths.mapDecode(ps =>
       // a single path segment might contain / as well; a segment with a root (e.g. a %2F-encoded "/etc/passwd", or "C:\..." / "\..."
       // on Windows) would replace the system path when resolved; Paths.get throwing on invalid paths becomes a decode failure
@@ -63,7 +63,7 @@ trait TapirStaticContentEndpoints {
   ): PublicEndpoint[StaticInput, StaticErrorOutput, StaticOutput[T], Any] = {
     method
       .in(
-        pathsWithoutDots
+        relativePaths
           .and(ifNoneMatchHeader)
           .and(ifModifiedSinceHeader)
           .and(rangeHeader)
