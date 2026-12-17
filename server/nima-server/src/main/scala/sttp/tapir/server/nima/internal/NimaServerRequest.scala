@@ -31,7 +31,9 @@ private[nima] case class NimaServerRequest(r: JavaNimaServerRequest, attributes:
     val rawQuery = emptyIfNull(r.query().rawValue())
     val query = if (rawQuery.isEmpty) rawQuery else "?" + rawQuery
     val fragment = emptyIfNull(r.prologue().fragment().rawValue())
-    Uri.unsafeParse(s"$protocol://$authority$path$query$fragment")
+    // an http(s) uri must have a host, so with an empty Host header the uri is relative
+    val schemeAndHost = if (authority.isEmpty) "" else s"$protocol://$authority"
+    Uri.unsafeParse(s"$schemeAndHost$path$query$fragment")
   }
 
   override def headers: Seq[Header] = r.headers().asScala.toSeq.flatMap(hv => hv.allValues().asScala.map(v => Header(hv.name(), v)))

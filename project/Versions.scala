@@ -9,7 +9,7 @@ object Versions {
   val helidon = "4.0.10"
   val sttp = "3.11.0"
   val sttp4 = "4.1.5"
-  val sttpModel = "1.9.1"
+  val sttpModel = "1.9.2"
   val sttpShared = "1.6.0"
   val sttpApispec = "0.12.1"
   val akkaHttp = "10.2.10"
