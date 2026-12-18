@@ -2355,6 +2355,9 @@ lazy val documentation: ProjectMatrix = (projectMatrix in file("generated-doc"))
     ),
     mdocOut := file("generated-doc/out"),
     mdocExtraArguments := Seq("--clean-target"),
+    // mdoc uses runMain; when run from the sbt client, it would otherwise run in the client, in the background, and
+    // the release would commit the docs before they are generated
+    Compile / runMain / clientSide := false,
     publishArtifact := false,
     name := "doc",
     // Force upickle3 to match picklerJson's dependency and avoid version conflict
