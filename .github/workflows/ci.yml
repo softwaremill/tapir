@@ -26,7 +26,7 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@v7
-    - uses: sbt/setup-sbt@20cf087132cf939c160f0e53f87ba33634003e3e # v1, specifically v1.5.16
+    - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
     - name: Set up JDK
       uses: actions/setup-java@v6.3.0
       with:
@@ -80,7 +80,7 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@v7
-    - uses: sbt/setup-sbt@20cf087132cf939c160f0e53f87ba33634003e3e # v1, specifically v1.5.16
+    - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
     - name: Set up JDK 
       uses: actions/setup-java@v6.3.0
       with:
@@ -222,7 +222,7 @@ jobs:
       uses: actions/checkout@v7
       with:
         fetch-depth: 0 # tags are needed to find the previous version
-    - uses: sbt/setup-sbt@20cf087132cf939c160f0e53f87ba33634003e3e # v1, specifically v1.5.16
+    - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
     - name: Set up JDK
       uses: actions/setup-java@v6.3.0
       with:
@@ -263,7 +263,7 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@v7
-    - uses: sbt/setup-sbt@20cf087132cf939c160f0e53f87ba33634003e3e # v1, specifically v1.5.16
+    - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
     - name: Set up JDK
       uses: actions/setup-java@v6.3.0
       with:
@@ -300,7 +300,7 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@v7
-    - uses: sbt/setup-sbt@20cf087132cf939c160f0e53f87ba33634003e3e # v1, specifically v1.5.16
+    - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
     - name: Restore dependencies cache
       uses: ./.github/actions/deps-cache
     - uses: scalacenter/sbt-dependency-submission@d84eef4c09e633bcf5f113bcad7fd5e9af1baee9 # v3, specifically v3.1.1
@@ -337,7 +337,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - uses: sbt/setup-sbt@20cf087132cf939c160f0e53f87ba33634003e3e # v1, specifically v1.5.16
+      - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
       - name: Set up JDK
         uses: actions/setup-java@v6.3.0
         with:
