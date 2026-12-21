@@ -4,7 +4,6 @@ import sttp.tapir.codegen.dedup.{GenerationMeta, PackageReuseContext}
 import sttp.tapir.codegen.endpoints.{Akka, EndpointDefs, EndpointDetails, EndpointGenerator, FS2, Pekko, StreamingImplementation, Zio}
 import sttp.tapir.codegen.json.JsonSerdeLib
 import sttp.tapir.codegen.openapi.models.OpenapiModels.OpenapiDocument
-import sttp.tapir.codegen.openapi.models.OpenapiSchemaType._
 import sttp.tapir.codegen.openapi.models.SpecificationExtensionRenderer
 import sttp.tapir.codegen.security.SecurityGenerator
 import sttp.tapir.codegen.util.ContentTypes
@@ -39,7 +38,9 @@ object RootGenerator {
       alwaysGenerateParamSupport: Boolean,
       addDisambiguationCodes: Boolean = true
   ): GenerationInfo = {
-    val doc = unNormalisedDoc.resolveAllOfSchemas
+    // Schemas declared inline are given names and moved alongside those declared under components/schemas, so that the generators need
+    // only deal with the latter. Both steps are idempotent, so it doesn't matter if the document has already been normalised.
+    val doc = InlineSchemaHoister.hoist(unNormalisedDoc.resolveAllOfSchemas)
     NameValidation.validateDocumentNames(doc, useHeadTagForObjectNames)
     val normalisedJsonLib = jsonSerdeLib.toLowerCase match {
       case "circe"    => JsonSerdeLib.Circe

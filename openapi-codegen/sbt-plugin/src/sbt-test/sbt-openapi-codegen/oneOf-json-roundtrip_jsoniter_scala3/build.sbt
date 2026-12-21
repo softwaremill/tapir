@@ -1,7 +1,7 @@
 lazy val root = (project in file("."))
   .enablePlugins(OpenapiCodegenPlugin)
   .settings(
-    scalaVersion := "3.3.3",
+    scalaVersion := "3.3.9",
     version := "0.1",
     openapiJsonSerdeLib := "jsoniter",
     openapiXmlSerdeLib := "none",
@@ -10,16 +10,17 @@ lazy val root = (project in file("."))
     openapiGenerateEndpointTypes := true
   )
 
+val jsoniterScalaVersion = "2.45.0"
 val tapirVersion = "1.11.16"
 libraryDependencies ++= Seq(
   "com.softwaremill.sttp.tapir" %% "tapir-jsoniter-scala" % tapirVersion,
   "com.softwaremill.sttp.tapir" %% "tapir-openapi-docs" % tapirVersion,
   "com.softwaremill.sttp.tapir" %% "tapir-http4s-server" % tapirVersion,
   "com.softwaremill.sttp.apispec" %% "openapi-circe-yaml" % "0.11.10",
-  "com.beachape" %% "enumeratum" % "1.9.8",
+  "com.beachape" %% "enumeratum" % "1.9.9",
   "co.fs2" %% "fs2-core" % "3.12.2",
-  "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-core" % "2.38.16",
-  "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-macros" % "2.42.2" % "compile-internal",
+  "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-core" % jsoniterScalaVersion,
+  "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-macros" % jsoniterScalaVersion % "compile-internal",
   "org.scalatest" %% "scalatest" % "3.2.20" % Test,
   "com.softwaremill.sttp.tapir" %% "tapir-sttp-stub-server" % "1.10.0" % Test,
   "com.softwaremill.sttp.client3" %% "http4s-backend" % "3.11.0" % Test

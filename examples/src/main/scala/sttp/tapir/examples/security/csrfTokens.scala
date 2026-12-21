@@ -1,12 +1,12 @@
 // {cat=Security; effects=Future; server=Netty}: Securing endpoint with CSRF tokens example
 
-//> using dep com.softwaremill.sttp.tapir::tapir-core:1.14.1
-//> using dep com.softwaremill.sttp.tapir::tapir-netty-server-sync:1.14.1
+//> using dep com.softwaremill.sttp.tapir::tapir-core:1.14.5
+//> using dep com.softwaremill.sttp.tapir::tapir-netty-server-sync:1.14.5
 //> using dep com.softwaremill.sttp.client4::core:4.0.0-RC3
 
 package sttp.tapir.examples.security
 
-import ox.{supervised, useInScope}
+import ox.supervised
 import sttp.client4.*
 import sttp.client4.httpclient.HttpClientSyncBackend
 import sttp.model.{HeaderNames, StatusCode}
@@ -98,13 +98,11 @@ object SessionManager:
 
   supervised {
     // starting the server
-    val binding = useInScope(
-      NettySyncServer()
-        .addEndpoint(loginEndpoint)
-        .addEndpoint(changePasswordFormEndpoint)
-        .addEndpoint(changePasswordEndpoint)
-        .start()
-    )(_.stop())
+    val binding = NettySyncServer()
+      .addEndpoint(loginEndpoint)
+      .addEndpoint(changePasswordFormEndpoint)
+      .addEndpoint(changePasswordEndpoint)
+      .start()
     println(s"Server started on http://${binding.hostName}:${binding.port}/hello?name=...!")
 
     // testing

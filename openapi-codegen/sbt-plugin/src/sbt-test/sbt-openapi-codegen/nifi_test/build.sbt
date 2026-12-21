@@ -5,7 +5,8 @@ lazy val root = (project in file("."))
     version := "0.1",
     openapiStreamingImplementation := "pekko",
     openapiGenerateEndpointTypes := true,
-    openapiSeperateFilesForModels := true
+    openapiSeperateFilesForModels := true,
+    openapiMaxSchemasPerFile := 493 // +93 from when inline schema definitions got included in the count on the split logic
   )
 
 val tapirVersion = "1.13.13"
@@ -18,8 +19,8 @@ libraryDependencies ++= Seq(
   "com.softwaremill.sttp.apispec" %% "openapi-circe-yaml" % "0.11.10",
   "com.softwaremill.sttp.client3" %% "http4s-backend" % "3.11.0",
   "io.circe" %% "circe-generic" % "0.14.17",
-  "com.beachape" %% "enumeratum" % "1.9.8",
-  "com.beachape" %% "enumeratum-circe" % "1.9.8",
+  "com.beachape" %% "enumeratum" % "1.9.9",
+  "com.beachape" %% "enumeratum-circe" % "1.9.9",
   "com.github.geirolz" %% "cats-xml" % catsXmlVersion,
   "com.github.geirolz" %% "cats-xml-generic" % catsXmlVersion,
   "org.scalatest" %% "scalatest" % "3.2.20" % Test,
@@ -43,6 +44,7 @@ TaskKey[Unit]("check") := {
     if (generatedTrimmed.size != expectedTrimmed.size)
       sys.error(s"expected ${expectedTrimmed.size} non-empty lines in ${generatedFileName}, found ${generatedTrimmed.size}")
   }
+
   Seq(
     "TapirGeneratedEndpoints.scala" -> "Expected.scala.txt",
     "TapirGeneratedEndpointsJsonSerdes.scala" -> "ExpectedJsonSerdes.scala.txt",

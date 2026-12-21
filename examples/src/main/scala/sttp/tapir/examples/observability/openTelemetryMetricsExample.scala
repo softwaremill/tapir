@@ -1,9 +1,9 @@
 // {cat=Observability; effects=Future; server=Netty; json=circe}: Reporting OpenTelemetry metrics
 
-//> using dep com.softwaremill.sttp.tapir::tapir-core:1.14.1
-//> using dep com.softwaremill.sttp.tapir::tapir-netty-server:1.14.1
-//> using dep com.softwaremill.sttp.tapir::tapir-json-circe:1.14.1
-//> using dep com.softwaremill.sttp.tapir::tapir-opentelemetry-metrics:1.14.1
+//> using dep com.softwaremill.sttp.tapir::tapir-core:1.14.5
+//> using dep com.softwaremill.sttp.tapir::tapir-netty-server:1.14.5
+//> using dep com.softwaremill.sttp.tapir::tapir-json-circe:1.14.5
+//> using dep com.softwaremill.sttp.tapir::tapir-opentelemetry-metrics:1.14.5
 //> using dep io.opentelemetry:opentelemetry-exporter-otlp:1.47.0
 //> using dep ch.qos.logback:logback-classic:1.5.17
 
@@ -67,7 +67,7 @@ import scala.io.StdIn
   * }}}
   */
 @main def openTelemetryMetricsExample(): Unit =
-  val logger: Logger = LoggerFactory.getLogger(this.getClass().getName)
+  val logger: Logger = LoggerFactory.getLogger("openTelemetryMetricsExample")
 
   case class Person(name: String)
 

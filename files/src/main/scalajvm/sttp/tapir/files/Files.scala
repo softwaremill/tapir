@@ -89,12 +89,14 @@ object Files {
     def resolveRec(path: List[String], default: Option[List[String]]): Either[StaticErrorOutput, ResolvedUrl] = {
       val resolved = path.foldLeft(systemPath)(_.resolve(_))
       val resolvedGzipped = resolveGzipSibling(resolved)
-      if (useGzippedIfAvailable(input, options) && JFiles.exists(resolvedGzipped, LinkOption.NOFOLLOW_LINKS)) {
-        val realRequestedPath = resolvedGzipped.toRealPath(LinkOption.NOFOLLOW_LINKS)
-        if (!realRequestedPath.startsWith(resolvedGzipped))
-          LeftUrlNotFound
-        else
-          Right(ResolvedUrl(realRequestedPath.toUri.toURL, contentTypeFromName(resolved.getFileName.toString), Some("gzip")))
+      // lazy: toRealPath throws if the file doesn't exist
+      lazy val realGzippedPath = resolvedGzipped.toRealPath(LinkOption.NOFOLLOW_LINKS)
+      if (
+        useGzippedIfAvailable(input, options) && JFiles.exists(resolvedGzipped, LinkOption.NOFOLLOW_LINKS) &&
+        // a .gz sibling outside the system path (e.g. `root.gz` when the root is requested) is ignored, not rejected
+        realGzippedPath.startsWith(systemPath)
+      ) {
+        Right(ResolvedUrl(realGzippedPath.toUri.toURL, contentTypeFromName(resolved.getFileName.toString), Some("gzip")))
       } else {
         if (!JFiles.exists(resolved, LinkOption.NOFOLLOW_LINKS)) {
           default match {
@@ -137,11 +139,12 @@ object Files {
           input.range match {
             case Some(range) =>
               val fileSize = url.openConnection().getContentLengthLong()
-              if (range.isValid(fileSize)) {
-                val rangeValue = RangeValue(range.start, range.end, fileSize)
-                rangeFileOutput(input, url, options.calculateETag(m)(Some(rangeValue)), rangeValue, contentType, urlToResultFn)
-                  .map(Right(_))
-              } else (Left(StaticErrorOutput.RangeNotSatisfiable): Either[StaticErrorOutput, StaticOutput[R]]).unit
+              range.resolve(fileSize).map(r => RangeValue(r.start, r.end, fileSize)) match {
+                case Some(rangeValue) =>
+                  rangeFileOutput(input, url, options.calculateETag(m)(Some(rangeValue)), rangeValue, contentType, urlToResultFn)
+                    .map(Right(_))
+                case None => (Left(StaticErrorOutput.RangeNotSatisfiable): Either[StaticErrorOutput, StaticOutput[R]]).unit
+              }
             case None =>
               wholeFileOutput(input, url, options.calculateETag(m)(None), contentType, contentEncoding, urlToResultFn).map(Right(_))
           }

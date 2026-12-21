@@ -1,7 +1,7 @@
 // {cat=Streaming; effects=Direct; server=Netty}: Stream request and response bodies as Ox Flows
 
-//> using dep com.softwaremill.sttp.tapir::tapir-core:1.14.1
-//> using dep com.softwaremill.sttp.tapir::tapir-netty-server-sync:1.14.1
+//> using dep com.softwaremill.sttp.tapir::tapir-core:1.14.5
+//> using dep com.softwaremill.sttp.tapir::tapir-netty-server-sync:1.14.5
 //> using dep com.softwaremill.sttp.client4::core:4.0.15
 
 package sttp.tapir.examples.streaming
@@ -55,10 +55,10 @@ import scala.concurrent.duration.*
     s"Received $count bytes"
 
   supervised:
-    val binding = NettySyncServer()
+    NettySyncServer()
       .addEndpoints(List(receiveServerEndpoint, sendServerEndpoint))
       .start()
-    releaseAfterScope(binding.stop())
+      .discard
 
     println(s"Server started at http://localhost:8080")
 

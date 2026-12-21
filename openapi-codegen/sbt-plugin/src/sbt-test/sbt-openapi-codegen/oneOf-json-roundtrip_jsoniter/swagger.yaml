@@ -135,6 +135,59 @@ paths:
             application/xml:
               schema:
                 $ref: '#/components/schemas/Pet'
+  '/inline/declarations':
+    post:
+      operationId: postInlineDeclarations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - credentials
+              properties:
+                name:
+                  type: string
+                credentials:
+                  oneOf:
+                    - $ref: '#/components/schemas/InlineApiKeyCredentials'
+                    - $ref: '#/components/schemas/InlineBasicAuthCredentials'
+                  discriminator:
+                    propertyName: type
+                    mapping:
+                      apiKey: '#/components/schemas/InlineApiKeyCredentials'
+                      basicAuth: '#/components/schemas/InlineBasicAuthCredentials'
+                metadata:
+                  type: object
+                  properties:
+                    origin:
+                      type: string
+      responses:
+        "200":
+          description: An object with an array property
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - names
+                  - credentials
+                properties:
+                  names:
+                    type: array
+                    items:
+                      type: string
+                  credentials:
+                    oneOf:
+                      - $ref: '#/components/schemas/InlineApiKeyCredentials'
+                      - $ref: '#/components/schemas/InlineBasicAuthCredentials'
+                    discriminator:
+                      propertyName: type
+                      mapping:
+                        apiKey: '#/components/schemas/InlineApiKeyCredentials'
+                        basicAuth: '#/components/schemas/InlineBasicAuthCredentials'
   '/inline/simple/object':
     post:
       requestBody:
@@ -618,6 +671,30 @@ components:
       properties:
         c:
           type: boolean
+    InlineApiKeyCredentials:
+      type: object
+      required:
+        - type
+        - apiKey
+      properties:
+        type:
+          type: string
+          enum:
+            - apiKey
+        apiKey:
+          type: string
+    InlineBasicAuthCredentials:
+      type: object
+      required:
+        - type
+        - username
+      properties:
+        type:
+          type: string
+          enum:
+            - basicAuth
+        username:
+          type: string
     StringOrInt:
       oneOf:
         - type: string

@@ -19,6 +19,7 @@ import java.io.File
 import java.nio.file.{Files, StandardOpenOption}
 import java.util.Comparator
 import scala.concurrent.Future
+import scala.concurrent.duration._
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
 import java.util.zip.GZIPInputStream
@@ -40,6 +41,18 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
     .head(uri"http://localhost:$port/$path")
     .response(asStringAlways)
     .send(backend)
+
+  private def getRange(port: Int, path: List[String], range: String): IO[Response[String]] = basicRequest
+    .headers(Header(HeaderNames.Range, range))
+    .get(uri"http://localhost:$port/$path")
+    .response(asStringAlways)
+    .send(backend)
+
+  private def checkPartial(r: Response[String], expectedBody: String, expectedContentRange: String) = {
+    r.code shouldBe StatusCode.PartialContent
+    r.body shouldBe expectedBody
+    r.header(HeaderNames.ContentRange) shouldBe Some(expectedContentRange)
+  }
 
   private val classLoader = classOf[ServerFilesTests[F, OPTIONS, ROUTE]].getClassLoader
 
@@ -233,17 +246,38 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
             .unsafeToFuture()
         }
       },
-      Test("should return 416 if over range") {
+      Test("should clamp the range end to the file size (RFC9110)") {
         withTestFilesDirectory { testDir =>
           serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
-            .use { port =>
-              basicRequest
-                .headers(Header(HeaderNames.Range, "bytes=0-11"))
-                .get(uri"http://localhost:$port/test/f2")
-                .response(asStringAlways)
-                .send(backend)
-                .map(_.code shouldBe StatusCode.RangeNotSatisfiable)
-            }
+            .use { port => getRange(port, List("test", "f1"), "bytes=0-11").map(checkPartial(_, "f1 content", "bytes 0-9/10")) }
+            .unsafeToFuture()
+        }
+      },
+      Test("should return the content range for an open-ended range (RFC9110)") {
+        withTestFilesDirectory { testDir =>
+          serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
+            .use { port => getRange(port, List("test", "f1"), "bytes=4-").map(checkPartial(_, "ontent", "bytes 4-9/10")) }
+            .unsafeToFuture()
+        }
+      },
+      Test("should return the whole file for a suffix range longer than the file (RFC9110)") {
+        withTestFilesDirectory { testDir =>
+          serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
+            .use { port => getRange(port, List("test", "f1"), "bytes=-20").map(checkPartial(_, "f1 content", "bytes 0-9/10")) }
+            .unsafeToFuture()
+        }
+      },
+      Test("should return 416 for a range starting at the file size (RFC9110)") {
+        withTestFilesDirectory { testDir =>
+          serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
+            .use { port => getRange(port, List("test", "f1"), "bytes=10-").map(_.code shouldBe StatusCode.RangeNotSatisfiable) }
+            .unsafeToFuture()
+        }
+      },
+      Test("should return 416 for an empty suffix range (RFC9110)") {
+        withTestFilesDirectory { testDir =>
+          serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
+            .use { port => getRange(port, List("test", "f1"), "bytes=-0").map(_.code shouldBe StatusCode.RangeNotSatisfiable) }
             .unsafeToFuture()
         }
       },
@@ -289,6 +323,37 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
             .unsafeToFuture()
         }
       },
+      Test("should serve another request after a range request which ends before the end of the file") {
+        withTestFilesDirectory { testDir =>
+          serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
+            .use { port =>
+              def send(request: PartialRequest[Either[String, String]]) =
+                request.get(uri"http://localhost:$port/test/f1").readTimeout(5.seconds).response(asStringAlways).send(backend)
+
+              send(basicRequest.header(HeaderNames.Range, "bytes=0-0")).map(_.body shouldBe "f") >>
+                send(basicRequest).map(_.body shouldBe "f1 content")
+            }
+            .unsafeToFuture()
+        }
+      },
+      Test("should return the last bytes of a file for a suffix range") {
+        withTestFilesDirectory { testDir =>
+          serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
+            .use { port =>
+              basicRequest
+                .headers(Header(HeaderNames.Range, "bytes=-3"))
+                .get(uri"http://localhost:$port/test/f1")
+                .response(asStringAlways)
+                .send(backend)
+                .map { r =>
+                  r.code shouldBe StatusCode.PartialContent
+                  r.header(HeaderNames.ContentRange) shouldBe Some("bytes 7-9/10")
+                  r.body shouldBe "ent"
+                }
+            }
+            .unsafeToFuture()
+        }
+      },
       Test("should return bytes 100000-200000 from file") {
         withTestFilesDirectory { testDir =>
           serveRoute(staticFilesGetServerEndpoint[F]("test")(testDir.getAbsolutePath))
@@ -316,6 +381,7 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
                 .response(asStringAlways)
                 .send(backend)
                 .map { r =>
+                  r.header(HeaderNames.ContentRange) shouldBe Some("bytes 100000-299999/300000")
                   r.body.length shouldBe 200000
                   r.body.head shouldBe 'x'
                 }
@@ -333,6 +399,7 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
                 .response(asStringAlways)
                 .send(backend)
                 .map { r =>
+                  r.header(HeaderNames.ContentRange) shouldBe Some("bytes 200000-299999/300000")
                   r.body.length shouldBe 100000
                   r.body.head shouldBe 'x'
                 }
@@ -385,6 +452,24 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
             .unsafeToFuture()
         }
       },
+      Test("should reject an absolute path segment, when pre-gzipped files are enabled") {
+        withTestFilesDirectory { testDir =>
+          serveRoute(
+            staticFilesGetServerEndpoint[F](emptyInput)(testDir.getAbsolutePath + "/d1", FilesOptions.default.withUseGzippedIfAvailable)
+          )
+            .use { port =>
+              // the / characters are sent as %2F, so the absolute path is a single segment
+              val outside = testDir.toPath.resolve("img.gif").toString
+              emptyRequest
+                .acceptEncoding("gzip")
+                .get(uri"http://localhost:$port/${List(outside)}")
+                .response(asStringAlways)
+                .send(backend)
+                .map(_.code shouldBe StatusCode.BadRequest)
+            }
+            .unsafeToFuture()
+        }
+      },
       Test("should serve a single resource") {
         serveRoute(staticResourceGetServerEndpoint[F](emptyInput)(classLoader, "test/r1.txt"))
           .use { port => get(port, Nil).map(_.body shouldBe "Resource 1") }
@@ -399,6 +484,32 @@ class ServerFilesTests[F[_], OPTIONS, ROUTE](
               .response(asStringAlways)
               .send(backend)
               .map(_.body shouldBe "ce ")
+          }
+          .unsafeToFuture()
+      },
+      Test("should clamp the resource range end to the resource size (RFC9110)") {
+        serveRoute(staticResourceGetServerEndpoint[F](emptyInput)(classLoader, "test/r1.txt"))
+          .use { port => getRange(port, Nil, "bytes=6-100").map(checkPartial(_, "ce 1", "bytes 6-9/10")) }
+          .unsafeToFuture()
+      },
+      Test("should return the whole resource for a suffix range longer than the resource (RFC9110)") {
+        serveRoute(staticResourceGetServerEndpoint[F](emptyInput)(classLoader, "test/r1.txt"))
+          .use { port => getRange(port, Nil, "bytes=-20").map(checkPartial(_, "Resource 1", "bytes 0-9/10")) }
+          .unsafeToFuture()
+      },
+      Test("should return the last bytes of a resource for a suffix range") {
+        serveRoute(staticResourceGetServerEndpoint[F](emptyInput)(classLoader, "test/r1.txt"))
+          .use { port =>
+            basicRequest
+              .get(uri"http://localhost:$port")
+              .headers(Header(HeaderNames.Range, "bytes=-3"))
+              .response(asStringAlways)
+              .send(backend)
+              .map { r =>
+                r.code shouldBe StatusCode.PartialContent
+                r.header(HeaderNames.ContentRange) shouldBe Some("bytes 7-9/10")
+                r.body shouldBe "e 1"
+              }
           }
           .unsafeToFuture()
       },

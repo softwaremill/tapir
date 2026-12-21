@@ -1,9 +1,9 @@
 // {cat=Observability; effects=Future; server=Netty; json=circe}: Reporting Prometheus metrics
 
-//> using dep com.softwaremill.sttp.tapir::tapir-core:1.14.1
-//> using dep com.softwaremill.sttp.tapir::tapir-netty-server:1.14.1
-//> using dep com.softwaremill.sttp.tapir::tapir-json-circe:1.14.1
-//> using dep com.softwaremill.sttp.tapir::tapir-prometheus-metrics:1.14.1
+//> using dep com.softwaremill.sttp.tapir::tapir-core:1.14.5
+//> using dep com.softwaremill.sttp.tapir::tapir-netty-server:1.14.5
+//> using dep com.softwaremill.sttp.tapir::tapir-json-circe:1.14.5
+//> using dep com.softwaremill.sttp.tapir::tapir-prometheus-metrics:1.14.5
 //> using dep ch.qos.logback:logback-classic:1.5.17
 
 package sttp.tapir.examples.observability
@@ -23,7 +23,7 @@ import scala.concurrent.{Await, Future}
 import scala.io.StdIn
 
 @main def prometheusMetricsExample(): Unit =
-  val logger: Logger = LoggerFactory.getLogger(this.getClass().getName)
+  val logger: Logger = LoggerFactory.getLogger("prometheusMetricsExample")
 
   case class Person(name: String)
 

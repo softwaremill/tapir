@@ -40,18 +40,20 @@ private[sync] class NettySyncRequestBody(
       maxBytes: Option[Long]
   ): RawValue[Seq[RawPart]] = {
     val decoder = new HttpPostMultipartRequestDecoder(httpDataFactory, nettyRequest)
-    val tracker = new UnconsumedContentTracker(nettyRequest)
 
     val rawParts =
       try
-        val requestFlow = FlowReactiveStreams.fromPublisher(tracker)
+        val requestFlow = FlowReactiveStreams.fromPublisher(nettyRequest, _.release(): Unit)
         (maxBytes match
           case Some(value) =>
             requestFlow.mapStatefulConcat(0): (bytesSoFar, httpContent) =>
               val newBytesSoFar = bytesSoFar + httpContent.content().readableBytes()
-              if (newBytesSoFar > value) throw StreamMaxLengthExceededException(value)
-              (newBytesSoFar, decoder.decodeChunk(tracker.consumed(httpContent)))
-          case None => requestFlow.mapConcat(httpContent => decoder.decodeChunk(tracker.consumed(httpContent)))
+              if (newBytesSoFar > value) then
+                // ox already emitted this chunk, so it won't release it, and the decoder never gets it
+                val _ = httpContent.release()
+                throw StreamMaxLengthExceededException(value)
+              (newBytesSoFar, decoder.decodeChunk(httpContent))
+          case None => requestFlow.mapConcat(httpContent => decoder.decodeChunk(httpContent))
         ).mapConcat: httpData =>
           m.partType(httpData.getName).map(partType => toRawPart(serverRequest, httpData, partType))
         .runToList()
@@ -62,7 +64,6 @@ private[sync] class NettySyncRequestBody(
             case ChannelClosedException.Error(cause) => cause
             case _                                   => t
           )
-      finally tracker.releaseUnconsumed()
 
     RawValue.fromParts(rawParts).copy(cleanup = Some(() => decoder.destroy()))
   }

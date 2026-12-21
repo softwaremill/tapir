@@ -2,18 +2,60 @@ name: CI
 on:
   pull_request:
   push:
-    branches: ['**']
+    # scala-steward (update/**) & dependabot branches are tested only by their PRs (see the jobs' conditions), as
+    # their pushes would double the runs. Hence, these branch prefixes are reserved for bots: a human-pushed branch
+    # named this way gets no CI.
+    branches: ['**', '!update/**', '!dependabot/**']
     tags: [v*]
 permissions:
-  contents: write        # release-drafter, auto-merge requirement
+  contents: write        # release-drafter, auto-merge requirement, dependency graph
   pull-requests: write   # labeler, auto-merge requirement    
 env:
   # .sbtopts specifies 8g, which is needed to import into IntelliJ, but on GH that exceeds the maximum available memory
   SBT_OPTS: -Xms4g -Xmx4g
 jobs:
+  # downloads new dependencies once for all jobs, see .github/actions/deps-cache
+  prefetch-deps:
+    # the same condition as for the ci job
+    if: |
+      github.event_name == 'push' || 
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      github.event.pull_request.user.login == 'softwaremill-ci' ||
+      github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+    - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
+    - name: Set up JDK
+      uses: actions/setup-java@v6.3.0
+      with:
+        distribution: 'temurin'
+        java-version: 21
+    - name: Restore dependencies cache
+      uses: ./.github/actions/deps-cache
+      with:
+        add-prefetched: false
+    - name: Download dependencies
+      # if the download fails (e.g. Maven Central's rate limiting), the other jobs download what's missing on their own
+      continue-on-error: true
+      timeout-minutes: 20
+      env:
+        # include all projects
+        STTP_NATIVE: 1
+        ALSO_LOOM: 1
+      run: sbt -v "update ; shutdown"
+    - name: Upload dependencies cache delta
+      uses: ./.github/actions/deps-cache
+      with:
+        mode: upload-delta
+        name: prefetch
+        all-branches: true
+
   ci:
-    # run on 1) push, 2) external PRs, 3) github-actions PRs
-    # do not run on internal, non-steward PRs since those will be run by push to branch
+    # run on 1) push (except bot branches, see `on.push`), 2) external PRs, 3) steward & dependabot PRs
+    # do not run on internal, non-bot PRs since those will be run by push to branch
+    needs: [prefetch-deps]
     if: |
       github.event_name == 'push' || 
       github.event.pull_request.head.repo.full_name != github.repository ||
@@ -38,13 +80,14 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@v7
-    - uses: sbt/setup-sbt@b113b960ba361e87e08ce02a390d51871b7ee459 # v1, specifically v1.5.13
+    - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
     - name: Set up JDK 
-      uses: actions/setup-java@v6.1.0
+      uses: actions/setup-java@v6.3.0
       with:
         distribution: 'temurin'
-        cache: 'sbt'
         java-version: ${{ matrix.java }}
+    - name: Restore dependencies cache
+      uses: ./.github/actions/deps-cache
     - name: Install sam cli
       if: matrix.java == '17'
       run: |
@@ -71,14 +114,15 @@ jobs:
         echo "STTP_NATIVE=1" >> $GITHUB_ENV
     - name: Install scala-cli
       if: matrix.target-platform == 'JVM' && matrix.java == '21' && matrix.scala-version == '3'
-      uses: VirtusLab/scala-cli-setup@3f5bf11a33bb88343238780c18257c8fa43789e1 # main, specifically v1.18.0
-      with:
-        jvm: '' # needed because scala-cli-setup otherwise forces the installation of their default JVM (17)
+      run: .github/scripts/install-scala-cli.sh
     - name: Enable Loom-specific modules
       if: matrix.java == '21'
       run: echo "ONLY_LOOM=1" >> $GITHUB_ENV
     - name: Compile
-      run: sbt -v "compileScoped ${{ matrix.scala-version }} ${{ matrix.target-platform }}"
+      # sometimes the sbt server doesn't start within sbtn's 300s timeout ("failed to connect to server")
+      run: |
+        .github/scripts/run-with-thread-dumps.sh compile-output.log 120 \
+          sbt -v "compileScoped ${{ matrix.scala-version }} ${{ matrix.target-platform }}"
     - name: Compile core & server-core with next Scala 3
       if: matrix.scala-version == '3' && matrix.target-platform == 'JVM' && matrix.java == '21'
       env:
@@ -99,14 +143,8 @@ jobs:
     - name: Verify that examples compile using Scala CLI
       if: matrix.target-platform == 'JVM' && matrix.java == '21' && matrix.scala-version == '3'
       timeout-minutes: 15
-      run: |
-        # sometimes hangs with no output, before sbtn connects to the sbt server
-        .github/scripts/thread-dump-watchdog.sh scala-cli-output.log 120 &
-        WATCHDOG_PID=$!
-        sbt -v examples/verifyExamplesCompileUsingScalaCli 2>&1 | tee scala-cli-output.log
-        SBT_EXIT_CODE=${PIPESTATUS[0]}
-        kill $WATCHDOG_PID 2>/dev/null || true
-        exit $SBT_EXIT_CODE
+      # sometimes hangs with no output, before sbtn connects to the sbt server
+      run: .github/scripts/run-with-thread-dumps.sh scala-cli-output.log 120 sbt -v examples/verifyExamplesCompileUsingScalaCli
     - name: Test
       if: matrix.target-platform != 'JS'
       uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v3, specifically v4.0.0
@@ -119,12 +157,8 @@ jobs:
         # storing the output to verify it in the next step
         command: |
           # the test run sometimes hangs silently (a stuck test or a wedged shutdown)
-          .github/scripts/thread-dump-watchdog.sh output.log 240 &
-          WATCHDOG_PID=$!
-          sbt -v "testScoped ${{ matrix.scala-version }} ${{ matrix.target-platform }}" 2>&1 | tee output.log
-          SBT_EXIT_CODE=${PIPESTATUS[0]}
-          kill $WATCHDOG_PID 2>/dev/null || true
-          exit $SBT_EXIT_CODE
+          .github/scripts/run-with-thread-dumps.sh output.log 240 \
+            sbt -v "testScoped ${{ matrix.scala-version }} ${{ matrix.target-platform }}"
     - name: Upload thread dumps (if hang occurred)
       if: always()
       uses: actions/upload-artifact@v7
@@ -139,9 +173,6 @@ jobs:
             echo "Leak detected!"
             exit 1
           fi
-    - name: Test OpenAPI codegen
-      if: matrix.target-platform == 'JVM' && (matrix.scala-version == '2.12' || matrix.scala-version == '3')
-      run: sbt -v ${{ matrix.scala-version == '3' && 'openapiCodegenSbt/scripted' || 'openapiCodegenSbt2_12/scripted' }}
     # The finatra tests take a really long time (1/3 of the build duration); hence, they are disabled and need to be run separately
     #- name: Test finatra
     #  if: matrix.target-platform != 'JS'
@@ -162,24 +193,142 @@ jobs:
       with:
         name: 'tests-results-${{ matrix.scala-version }}-${{ matrix.target-platform }}-${{ matrix.java }}'
         path: '**/test-reports/TEST*.xml'
+    - name: Upload dependencies cache delta
+      if: ${{ !cancelled() }}
+      uses: ./.github/actions/deps-cache
+      with:
+        mode: upload-delta
+        name: ci-${{ matrix.scala-version }}-${{ matrix.target-platform }}-${{ matrix.java }}
     - name: Prepare release notes
       if: github.ref == 'refs/heads/master' # this should not run on PR builds
-      uses: release-drafter/release-drafter@978bb0b30c5ee8cdd332ced253758157150d43f0 # v6, specifically v7.10.0
+      uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v6, specifically v8.0.0
       with:
         config-name: release-drafter.yml
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # identify binary incompatibilities (check build.sbt for details)
+  # not using softwaremill/github-actions-workflows/.github/workflows/mima.yml, as it saves its own dependencies cache
   mima:
-    uses: softwaremill/github-actions-workflows/.github/workflows/mima.yml@main
-    with:
-      java-version: '21'
-      java-opts: '-Xms4g -Xmx4g' # SBT_OPTS env parameter
+    needs: [prefetch-deps]
+    if: |
+      github.event_name == 'push' ||
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      github.event.pull_request.user.login == 'softwaremill-ci' ||
+      github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0 # tags are needed to find the previous version
+    - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
+    - name: Set up JDK
+      uses: actions/setup-java@v6.3.0
+      with:
+        distribution: 'temurin'
+        java-version: 21
+    - name: Restore dependencies cache
+      uses: ./.github/actions/deps-cache
+    - name: Check MiMa
+      # sometimes the sbt server doesn't start within sbtn's 300s timeout ("failed to connect to server")
+      run: .github/scripts/run-with-thread-dumps.sh mima-output.log 120 sbt -v mimaReportBinaryIssues
+    - name: Upload thread dumps (if hang occurred)
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: thread-dumps-mima
+        path: thread-dumps.log
+        if-no-files-found: ignore
+    - name: Upload dependencies cache delta
+      if: ${{ !cancelled() }}
+      uses: ./.github/actions/deps-cache
+      with:
+        mode: upload-delta
+        name: mima
+
+  codegen-sbt-plugin:
+    name: OpenAPI codegen sbt plugin
+    needs: [prefetch-deps]
+    if: |
+      github.event_name == 'push' || 
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      github.event.pull_request.user.login == 'softwaremill-ci' ||
+      github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [ "17", "25" ]
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+    - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
+    - name: Set up JDK
+      uses: actions/setup-java@v6.3.0
+      with:
+        distribution: 'temurin'
+        java-version: ${{ matrix.java }}
+    - name: Restore dependencies cache
+      uses: ./.github/actions/deps-cache
+    - name: Test the sbt 1 and sbt 2 plugins
+      # sometimes the sbt server doesn't start within sbtn's 300s timeout ("failed to connect to server")
+      run: |
+        .github/scripts/run-with-thread-dumps.sh scripted-output.log 120 \
+          sbt -v "openapiCodegenSbt2_12/scripted ; openapiCodegenSbt/scripted"
+    - name: Upload thread dumps (if hang occurred)
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: thread-dumps-codegen-${{ matrix.java }}
+        path: thread-dumps.log
+        if-no-files-found: ignore
+    - name: Upload dependencies cache delta
+      if: ${{ !cancelled() }}
+      uses: ./.github/actions/deps-cache
+      with:
+        mode: upload-delta
+        name: codegen-${{ matrix.java }}
+
+  # https://scala-lang.org/blog/2022/07/18/secure-your-dependencies-on-github.html
+  # a job here, not a separate workflow, so that it uses the prefetched dependencies, and its sbt plugin gets cached
+  dependency-graph:
+    name: Update Dependency Graph
+    needs: [prefetch-deps]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+    - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
+    - name: Restore dependencies cache
+      uses: ./.github/actions/deps-cache
+    - uses: scalacenter/sbt-dependency-submission@d84eef4c09e633bcf5f113bcad7fd5e9af1baee9 # v3, specifically v3.1.1
+      with:
+        # the default from when this was a separate workflow, so that new snapshots replace the earlier ones
+        correlator: Update Dependency Graph_update-graph___scalacenter_sbt-dependency-submission
+    - name: Upload dependencies cache delta
+      if: ${{ !cancelled() }}
+      uses: ./.github/actions/deps-cache
+      with:
+        mode: upload-delta
+        name: dependency-graph
+
+  save-deps-cache:
+    needs: [ci, mima, codegen-sbt-plugin, dependency-graph]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+    - name: Save dependencies cache
+      uses: ./.github/actions/deps-cache
+      with:
+        mode: save
 
   publish:
     name: Publish release
-    needs: [ci]
+    needs: [ci, codegen-sbt-plugin]
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     strategy:
@@ -188,13 +337,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - uses: sbt/setup-sbt@b113b960ba361e87e08ce02a390d51871b7ee459 # v1, specifically v1.5.13
+      - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
       - name: Set up JDK
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: 'temurin'
           java-version: ${{ matrix.java }}
-          cache: 'sbt'
+      - name: Restore dependencies cache
+        uses: ./.github/actions/deps-cache
       - name: Install libidn2-dev libcurl3-dev
         if: matrix.java == '17'
         run: |
@@ -216,22 +366,21 @@ jobs:
           PGP_SECRET: ${{ secrets.PGP_SECRET }}
           SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
           SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
-      - name: Extract version from commit message
-        if: matrix.java == '17'
-        run: |
-          version=${GITHUB_REF/refs\/tags\/v/}
-          echo "VERSION=$version" >> $GITHUB_ENV
-        env:
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
+
+  # separate from publish, so that a failure here can be re-run without re-publishing artifacts
+  release-notes:
+    name: Publish release notes
+    needs: [publish]
+    runs-on: ubuntu-24.04
+    steps:
       - name: Publish release notes
-        if: matrix.java == '17'
-        uses: release-drafter/release-drafter@978bb0b30c5ee8cdd332ced253758157150d43f0 # v6, specifically v7.10.0
+        uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v6, specifically v8.0.0
         with:
           config-name: release-drafter.yml
           publish: true
-          name: "v${{ env.VERSION }}"
-          tag: "v${{ env.VERSION }}"
-          version: "v${{ env.VERSION }}"
+          name: ${{ github.ref_name }}
+          tag: ${{ github.ref_name }}
+          version: ${{ github.ref_name }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -244,14 +393,16 @@ jobs:
   auto-merge-github-actions:
     # only for PRs by softwaremill-ci
     if: github.event.pull_request.user.login == 'softwaremill-ci'
-    needs: [ ci, mima, label ]
+    needs: [ ci, codegen-sbt-plugin, mima, label ]
     uses: softwaremill/github-actions-workflows/.github/workflows/auto-merge.yml@main
-    secrets: inherit
+    secrets:
+      # merges with the default GITHUB_TOKEN don't trigger the master build, which saves the dependencies cache
+      github-token: ${{ secrets.SOFTWAREMILL_CI_PR_TOKEN }}
 
   auto-merge-dependabot:
     # only for PRs by dependabot[bot]
     if: github.event.pull_request.user.login == 'dependabot[bot]'
-    needs: [ ci, mima ]
+    needs: [ ci, codegen-sbt-plugin, mima ]
     uses: softwaremill/github-actions-workflows/.github/workflows/auto-merge.yml@main
     secrets:
       github-token: ${{ secrets.SOFTWAREMILL_CI_PR_TOKEN }}

@@ -30,10 +30,10 @@ dependency:
 
 ```scala
 // used below, sttp-client v4
-"com.softwaremill.sttp.tapir" %% "tapir-sttp-stub4-server" % "1.13.32"
+"com.softwaremill.sttp.tapir" %% "tapir-sttp-stub4-server" % "1.14.5"
 
 // for sttp-client v3
-"com.softwaremill.sttp.tapir" %% "tapir-sttp-stub-server" % "1.13.32"
+"com.softwaremill.sttp.tapir" %% "tapir-sttp-stub-server" % "1.14.5"
 ```
 
 Let's assume you are using the [pekko http](server/pekkohttp.md) interpreter. Given the following server endpoint:
@@ -155,10 +155,10 @@ Similarly as when testing server interpreters, add the dependency:
 
 ```scala
 // used below, sttp-client v4
-"com.softwaremill.sttp.tapir" %% "tapir-sttp-stub4-server" % "1.13.32"
+"com.softwaremill.sttp.tapir" %% "tapir-sttp-stub4-server" % "1.14.5"
 
 // for sttp-client v3
-"com.softwaremill.sttp.tapir" %% "tapir-sttp-stub-server" % "1.13.32"
+"com.softwaremill.sttp.tapir" %% "tapir-sttp-stub-server" % "1.14.5"
 ```
 
 And the following imports:
@@ -212,7 +212,7 @@ with [mock-server](https://www.mock-server.com/)
 Add the following dependency:
 
 ```scala
-"com.softwaremill.sttp.tapir" %% "sttp-mock-server" % "1.13.32"
+"com.softwaremill.sttp.tapir" %% "sttp-mock-server" % "1.14.5"
 ```
 
 Imports:
@@ -287,7 +287,7 @@ result == out
 To use, add the following dependency:
 
 ```scala
-"com.softwaremill.sttp.tapir" %% "tapir-testing" % "1.13.32"
+"com.softwaremill.sttp.tapir" %% "tapir-testing" % "1.14.5"
 ```
 
 ### Shadowed endpoints
@@ -313,7 +313,7 @@ Results in:
 
 ```scala
 res.toString
-// res2: String = "Set(GET /x, is shadowed by: GET /x/*, GET /x/y/x, is shadowed by: GET /x/*)"
+// res2: String = "Set(GET /x/y/x, is shadowed by: GET /x/*, GET /x, is shadowed by: GET /x/*)"
 ```
 
 Example 2:
@@ -403,6 +403,41 @@ result3.toString
 // res6: String = "Set(Duplicate endpoints names found: e1)"
 ```
 
+### Invalid request body definitions
+
+Request bodies which [can't be served](endpoint/security.md#using-the-request-body-in-security-logic) are reported as an
+`InvalidBodyDefinitionError` with `rejectedByServers = true`; servers also throw for them when routes are constructed.
+Endpoints which can be served, but whose contract probably isn't what was intended - for example an `asSecondary` body
+with no ordinary body alongside it, which clients never send and the documentation leaves out - are reported with
+`rejectedByServers = false`, and only here.
+
+Example 1:
+
+```scala
+import sttp.tapir.testing.EndpointVerifier
+
+val ep3 = endpoint.post.in("ingest").securityIn(stringBody.asSecondary)
+val result4 = EndpointVerifier(List(ep3))
+```
+
+Results in:
+
+```scala
+result4.toString
+// res7: String = "Set(Endpoint POST /ingest reads a secondary request body, but no request body is part of the API contract: it will be absent from the documentation and clients will not send it. Either declare an ordinary body as well, or drop `.asSecondary` and use the body input directly. (not rejected by servers))"
+```
+
+To keep only the problems which prevent serving:
+
+```scala
+import sttp.tapir.testing.InvalidBodyDefinitionError
+
+EndpointVerifier(List(ep3)).filter {
+  case b: InvalidBodyDefinitionError => b.rejectedByServers
+  case _                             => true
+}
+```
+
 ## OpenAPI schema compatibility
 
 The `OpenAPIVerifier` provides utilities for verifying that client and server endpoints are consistent with an OpenAPI specification. This ensures that endpoints defined in your code correspond to those documented in the OpenAPI schema, and vice versa.
@@ -410,7 +445,7 @@ The `OpenAPIVerifier` provides utilities for verifying that client and server en
 To use the `OpenAPIVerifier`, add the following dependency:
 
 ```scala
-"com.softwaremill.sttp.tapir" %% "tapir-openapi-verifier" % "1.13.32"
+"com.softwaremill.sttp.tapir" %% "tapir-openapi-verifier" % "1.14.5"
 ```
 
 The `OpenAPIVerifier` supports two key verification scenarios:

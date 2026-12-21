@@ -44,6 +44,12 @@ object ValidationGenerator {
        |  case Nil => ValidationResult.Valid
        |  case l   => ValidationResult.Invalid(l.flatMap(_.customMessage).toList)
        |}.getOrElse(ValidationResult.Valid))""".stripMargin
+  // `Validator.min` and `Validator.max` take an implicit `Numeric`, so `Validator.min(0)(_)` would pass the value to be validated in
+  // place of the implicit. Where a numeric validator is applied to the content of an `Option` it is therefore applied explicitly. Its type
+  // is given explicitly for the same case, as there the type of the value doesn't determine the type of the validator.
+  private def allowNullNumeric(tpe: String, required: Boolean)(s: String): String =
+    allowNull(tpe, required)(if (required) s else s"$s.apply")
+  private def numericTypeParam(tpe: String, required: Boolean): String = if (required) "" else s"[$tpe]"
   private def opt(t: String, nullable: Boolean) = if (nullable) s"Option[$t]" else t
   private def singleton(name: String, tpe: String, validationDefn: String): Seq[ValidationDefn] =
     Seq(ValidationDefn(name, tpe, _ => Some(validationDefn)))
@@ -120,23 +126,28 @@ object ValidationGenerator {
 
   private def genNumDef(name: String, numeric: OpenapiSchemaNumericType): Seq[ValidationDefn] = {
     val restrictions = numeric.restrictions
+    val nullable = numeric.nullable
+    val scalaType = numeric.scalaType
+    val t = numericTypeParam(scalaType, !nullable)
     val validations: Seq[String] =
       restrictions.min
-        .map(s => s"""Validator.min(${render(s)}, exclusive = ${restrictions.exclusiveMinimum.getOrElse(false)})""")
+        .map(s => s"""Validator.min$t(${render(s)}, exclusive = ${restrictions.exclusiveMinimum.getOrElse(false)})""")
         .toSeq ++
-        restrictions.max.map(s => s"""Validator.max(${render(s)}, exclusive = ${restrictions.exclusiveMaximum.getOrElse(false)})""") ++
+        restrictions.max.map(s => s"""Validator.max$t(${render(s)}, exclusive = ${restrictions.exclusiveMaximum.getOrElse(false)})""") ++
         restrictions.multipleOf
           .flatMap(_.toLong)
           .map(v =>
-            s"""Validator.custom(v => if (v % $v == 0) ValidationResult.Valid else ValidationResult.Invalid(s"$$v is not a multiple of $v"))"""
+            s"""Validator.custom$t(v => if (v % $v == 0) ValidationResult.Valid else ValidationResult.Invalid(s"$$v is not a multiple of $v"))"""
           )
-    val nullable = numeric.nullable
-    val scalaType = numeric.scalaType
     validations match {
       case Nil                => Nil
-      case (h: String) +: Nil => singleton(name, opt(scalaType, nullable), allowNull(scalaType, !nullable)(h))
+      case (h: String) +: Nil => singleton(name, opt(scalaType, nullable), allowNullNumeric(scalaType, !nullable)(h))
       case seq                =>
-        singleton(name, opt(scalaType, nullable), allowNull(scalaType, !nullable)(s"""Validator.all(${seq.sorted.mkString(", ")})"""))
+        singleton(
+          name,
+          opt(scalaType, nullable),
+          allowNullNumeric(scalaType, !nullable)(s"""Validator.all(${seq.sorted.mkString(", ")})""")
+        )
     }
   }
 
@@ -396,18 +407,20 @@ object ValidationGenerator {
       }
     case numeric: OpenapiSchemaNumericType =>
       val restrictions = numeric.restrictions
+      val t = numericTypeParam(numeric.scalaType, required)
       val validations =
         restrictions.min
-          .map(s => s"""Validator.min(${render(s)}, exclusive = ${restrictions.exclusiveMinimum.getOrElse(false)})""")
+          .map(s => s"""Validator.min$t(${render(s)}, exclusive = ${restrictions.exclusiveMinimum.getOrElse(false)})""")
           .toSeq ++
-          restrictions.max.map(s => s"""Validator.max(${render(s)}, exclusive = ${restrictions.exclusiveMaximum.getOrElse(false)})""") ++
+          restrictions.max.map(s => s"""Validator.max$t(${render(s)}, exclusive = ${restrictions.exclusiveMaximum.getOrElse(false)})""") ++
           restrictions.multipleOf
             .flatMap(_.toLong)
-            .map(v => s"Validator.custom(v => if (v % $v == 0) ValidationResult.Valid else ValidationResult.Invalid)")
+            .map(v => s"Validator.custom$t(v => if (v % $v == 0) ValidationResult.Valid else ValidationResult.Invalid)")
       validations match {
         case Nil      => ""
-        case h +: Nil => s".validate(${allowNull(numeric.scalaType, required)(h)})"
-        case seq      => s""".validate(${allowNull(numeric.scalaType, required)(s"""Validator.all(${seq.sorted.mkString(", ")})""")})"""
+        case h +: Nil => s".validate(${allowNullNumeric(numeric.scalaType, required)(h)})"
+        case seq      =>
+          s""".validate(${allowNullNumeric(numeric.scalaType, required)(s"""Validator.all(${seq.sorted.mkString(", ")})""")})"""
       }
     case OpenapiSchemaArray(_, _, _, restrictions) =>
       val validations =

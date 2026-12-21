@@ -2,9 +2,9 @@
 
 //> using dep com.softwaremill.sttp.tapir::tapir-netty-server-sync:1.11.18
 //> using dep com.softwaremill.sttp.tapir::tapir-json-circe:1.11.18
-//> using dep com.softwaremill.sttp.tapir::tapir-opentelemetry-tracing:1.14.1
-//> using dep io.opentelemetry:opentelemetry-exporter-otlp:1.67.0
-//> using dep io.opentelemetry:opentelemetry-sdk-extension-autoconfigure:1.67.0
+//> using dep com.softwaremill.sttp.tapir::tapir-opentelemetry-tracing:1.14.5
+//> using dep io.opentelemetry:opentelemetry-exporter-otlp:1.68.0
+//> using dep io.opentelemetry:opentelemetry-sdk-extension-autoconfigure:1.68.0
 //> using dep ch.qos.logback:logback-classic:1.5.17
 
 package sttp.tapir.examples.observability
@@ -89,7 +89,7 @@ object OpenTelemetryTracingExample extends OxApp:
         .prependInterceptor(OpenTelemetryTracing(otel))
         .options
 
-    useInScope(NettySyncServer().options(serverOptions).addEndpoint(personEndpoint).start())(_.stop()).discard
+    NettySyncServer().options(serverOptions).addEndpoint(personEndpoint).start().discard
 
     logger.info(s"""Server started. Try it with: curl -X POST http://localhost:8080/person -d '{"name": "Jane"}'""")
     logger.info("Press ENTER key to exit.")

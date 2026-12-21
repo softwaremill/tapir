@@ -210,6 +210,41 @@ class JsonRoundtrip extends AnyFreeSpec with Matchers {
     )
   }
 
+  "inline declarations roundtrip" in {
+    val route = TapirGeneratedEndpoints.postInlineDeclarations.serverLogic[Future]({ req =>
+      val credentials: PostInlineDeclarationsResponseCredentials = req.credentials match {
+        case c: InlineApiKeyCredentials    => c
+        case c: InlineBasicAuthCredentials => c
+      }
+      Future successful Right(PostInlineDeclarationsResponse(Seq(req.name) ++ req.metadata.flatMap(_.origin), credentials))
+    })
+    val stub = TapirStubInterpreter(SttpBackendStub.asynchronousFuture)
+      .whenServerEndpoint(route)
+      .thenRunLogic()
+      .backend()
+    val reqBody = PostInlineDeclarationsRequest(
+      "a name",
+      InlineApiKeyCredentials("a key"),
+      Some(PostInlineDeclarationsRequestMetadata(Some("an origin")))
+    )
+    val reqJsonBody = writeToString(reqBody)
+    // the discriminator is written with the value from the mapping of the oneOf that's declared inline
+    reqJsonBody should include(""""type":"apiKey"""")
+    val respBody = PostInlineDeclarationsResponse(Seq("a name", "an origin"), InlineApiKeyCredentials("a key"))
+    val respJsonBody = writeToString(respBody)
+    Await.result(
+      sttp.client3.basicRequest
+        .post(uri"http://test.com/inline/declarations")
+        .body(reqJsonBody)
+        .send(stub)
+        .map { resp =>
+          resp.code.code shouldEqual 200
+          resp.body shouldEqual Right(respJsonBody)
+        },
+      1.second
+    )
+  }
+
   "wrapped one-of roundtrip" in {
     val route = TapirGeneratedEndpoints.postWrappedOneOf.serverLogic[Future]({
       case None =>

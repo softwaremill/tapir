@@ -64,10 +64,11 @@ object Files {
             filesInput.range match {
               case Some(range) =>
                 val fileSize = realResolvedPath.toFile.length()
-                if (range.isValid(fileSize))
-                  rangeFileOutput(filesInput, realResolvedPath, options.calculateETag(m), RangeValue(range.start, range.end, fileSize))
-                    .map(Right(_))
-                else (Left(StaticErrorOutput.RangeNotSatisfiable): Either[StaticErrorOutput, StaticOutput[FileRange]]).unit
+                range.resolve(fileSize).map(r => RangeValue(r.start, r.end, fileSize)) match {
+                  case Some(rangeValue) =>
+                    rangeFileOutput(filesInput, realResolvedPath, options.calculateETag(m), rangeValue).map(Right(_))
+                  case None => (Left(StaticErrorOutput.RangeNotSatisfiable): Either[StaticErrorOutput, StaticOutput[FileRange]]).unit
+                }
               case None => wholeFileOutput(filesInput, realResolvedPath, options.calculateETag(m)).map(Right(_))
             }
         }

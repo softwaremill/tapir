@@ -1,7 +1,7 @@
 // {cat=Status code; effects=Direct; server=Netty}: Responding with fixed or dynamic status code
 
-//> using dep com.softwaremill.sttp.tapir::tapir-core:1.14.1
-//> using dep com.softwaremill.sttp.tapir::tapir-netty-server-sync:1.14.1
+//> using dep com.softwaremill.sttp.tapir::tapir-core:1.14.5
+//> using dep com.softwaremill.sttp.tapir::tapir-netty-server-sync:1.14.5
 
 package sttp.tapir.examples.status_code
 
@@ -77,6 +77,4 @@ import sttp.tapir.server.netty.sync.NettySyncServer
     // Bind and start to accept incoming connections.
     println(s"Server started at http://${binding.hostName}:${binding.port}")
     println("Press any key to stop")
-    System.in.read()
-
-    binding.stop()
+    val _ = System.in.read()

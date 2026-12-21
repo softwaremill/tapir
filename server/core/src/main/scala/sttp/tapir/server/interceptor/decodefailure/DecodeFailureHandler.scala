@@ -93,7 +93,7 @@ object DefaultDecodeFailureHandler {
     */
   def apply[F[_]]: DefaultDecodeFailureHandler[F] = DefaultDecodeFailureHandler[F](
     respond(_),
-    FailureMessages.failureMessage(_),
+    FailureMessages.failureMessage(_: DecodeFailureContext),
     failureResponse(_, _, _)
   )
 
@@ -212,8 +212,12 @@ object DefaultDecodeFailureHandler {
         case _                                       => "Invalid value"
       }
 
-    def failureDetailMessage(failure: DecodeResult.Failure): Option[String] = failure match {
-      case InvalidValue(errors) if errors.nonEmpty                     => Some(ValidationMessages.validationErrorsMessage(errors))
+    def failureDetailMessage(failure: DecodeResult.Failure): Option[String] = failureDetailMessage(failure, includeInvalidValue = true)
+
+    /** Like `failureDetailMessage(failure)`; when `includeInvalidValue` is false, the received value (", but got ...") is left out. */
+    def failureDetailMessage(failure: DecodeResult.Failure, includeInvalidValue: Boolean): Option[String] = failure match {
+      case InvalidValue(errors) if errors.nonEmpty =>
+        Some(ValidationMessages.validationErrorsMessage(errors, includeInvalidValue))
       case Error(_, JsonDecodeException(errors, _)) if errors.nonEmpty =>
         Some(
           errors
@@ -227,7 +231,7 @@ object DefaultDecodeFailureHandler {
         Some(
           partFailures
             .map { case (partName, partDecodeFailure) =>
-              combineSourceAndDetail(s"part: $partName", failureDetailMessage(partDecodeFailure))
+              combineSourceAndDetail(s"part: $partName", failureDetailMessage(partDecodeFailure, includeInvalidValue))
             }
             .mkString(", ")
         )
@@ -246,9 +250,12 @@ object DefaultDecodeFailureHandler {
       }
 
     /** Default message describing the source of a decode failure, alongside with optional validation/decode failure details. */
-    def failureMessage(ctx: DecodeFailureContext): String = {
+    def failureMessage(ctx: DecodeFailureContext): String = failureMessage(ctx, includeInvalidValue = true)
+
+    /** Like `failureMessage(ctx)`; when `includeInvalidValue` is false, the received value (", but got ...") is left out. */
+    def failureMessage(ctx: DecodeFailureContext, includeInvalidValue: Boolean): String = {
       val base = failureSourceMessage(ctx.failingInput)
-      val detail = failureDetailMessage(ctx.failure)
+      val detail = failureDetailMessage(ctx.failure, includeInvalidValue)
       combineSourceAndDetail(base, detail)
     }
   }
@@ -260,31 +267,39 @@ object DefaultDecodeFailureHandler {
       * @param valueName
       *   Name of the validated value to be used in error messages
       */
-    def invalidValueMessage[T](ve: ValidationError[T], valueName: String): String = {
-      ve.customMessage match {
-        case Some(message) => s"expected $valueName to pass validation: $message, but got: ${ve.invalidValue}"
+    def invalidValueMessage[T](ve: ValidationError[T], valueName: String): String =
+      invalidValueMessage(ve, valueName, includeInvalidValue = true)
+
+    /** Like `invalidValueMessage(ve, valueName)`; when `includeInvalidValue` is false, the received value (", but got ...") is left out. */
+    def invalidValueMessage[T](ve: ValidationError[T], valueName: String, includeInvalidValue: Boolean): String = {
+      val (expected, got) = ve.customMessage match {
+        case Some(message) => (s"expected $valueName to pass validation: $message", s"got: ${ve.invalidValue}")
         case None          =>
           ve.validator match {
             case Validator.Min(value, exclusive) =>
-              s"expected $valueName to be greater than ${if (exclusive) "" else "or equal to "}$value, but got ${ve.invalidValue}"
+              (s"expected $valueName to be greater than ${if (exclusive) "" else "or equal to "}$value", s"got ${ve.invalidValue}")
             case Validator.Max(value, exclusive) =>
-              s"expected $valueName to be less than ${if (exclusive) "" else "or equal to "}$value, but got ${ve.invalidValue}"
-            case Validator.Pattern(value)      => s"expected $valueName to match: $value, but got: ${quoteIfString(ve.invalidValue)}"
+              (s"expected $valueName to be less than ${if (exclusive) "" else "or equal to "}$value", s"got ${ve.invalidValue}")
+            case Validator.Pattern(value)      => (s"expected $valueName to match: $value", s"got: ${quoteIfString(ve.invalidValue)}")
             case Validator.MinLength(value, _) =>
-              s"expected $valueName to have length greater than or equal to $value, but got: ${quoteIfString(ve.invalidValue)}"
+              (s"expected $valueName to have length greater than or equal to $value", s"got: ${quoteIfString(ve.invalidValue)}")
             case Validator.MaxLength(value, _) =>
-              s"expected $valueName to have length less than or equal to $value, but got: ${quoteIfString(ve.invalidValue)}"
+              (s"expected $valueName to have length less than or equal to $value", s"got: ${quoteIfString(ve.invalidValue)}")
             case Validator.MinSize(value) =>
-              s"expected size of $valueName to be greater than or equal to $value, but got ${size(ve.invalidValue)}"
+              (s"expected size of $valueName to be greater than or equal to $value", s"got ${size(ve.invalidValue)}")
             case Validator.MaxSize(value) =>
-              s"expected size of $valueName to be less than or equal to $value, but got ${size(ve.invalidValue)}"
-            case Validator.Custom(_, _) => s"expected $valueName to pass validation, but got: ${quoteIfString(ve.invalidValue)}"
+              (s"expected size of $valueName to be less than or equal to $value", s"got ${size(ve.invalidValue)}")
+            case Validator.Custom(_, _) => (s"expected $valueName to pass validation", s"got: ${quoteIfString(ve.invalidValue)}")
             case Validator.Enumeration(possibleValues, encode, _) =>
               val encodedPossibleValues =
                 encode.fold(possibleValues.map(_.toString))(e => possibleValues.flatMap(e(_).toList).map(_.toString))
-              s"expected $valueName to be one of ${encodedPossibleValues.mkString("(", ", ", ")")}, but got: ${quoteIfString(ve.invalidValue)}"
+              (
+                s"expected $valueName to be one of ${encodedPossibleValues.mkString("(", ", ", ")")}",
+                s"got: ${quoteIfString(ve.invalidValue)}"
+              )
           }
       }
+      if (includeInvalidValue) s"$expected, but $got" else expected
     }
 
     /** Default message describing the path to an invalid value. This is the path inside the validated object, e.g.
@@ -297,10 +312,18 @@ object DefaultDecodeFailureHandler {
       }
 
     /** Default message describing the validation error: which value is invalid, and why. */
-    def validationErrorMessage(ve: ValidationError[?]): String = invalidValueMessage(ve, pathMessage(ve.path).getOrElse("value"))
+    def validationErrorMessage(ve: ValidationError[?]): String = validationErrorMessage(ve, includeInvalidValue = true)
+
+    /** Like `validationErrorMessage(ve)`; when `includeInvalidValue` is false, the received value (", but got ...") is left out. */
+    def validationErrorMessage(ve: ValidationError[?], includeInvalidValue: Boolean): String =
+      invalidValueMessage(ve, pathMessage(ve.path).getOrElse("value"), includeInvalidValue)
 
     /** Default message describing a list of validation errors: which values are invalid, and why. */
-    def validationErrorsMessage(ve: List[ValidationError[?]]): String = ve.map(validationErrorMessage).mkString(", ")
+    def validationErrorsMessage(ve: List[ValidationError[?]]): String = validationErrorsMessage(ve, includeInvalidValue = true)
+
+    /** Like `validationErrorsMessage(ve)`; when `includeInvalidValue` is false, the received values (", but got ...") are left out. */
+    def validationErrorsMessage(ve: List[ValidationError[?]], includeInvalidValue: Boolean): String =
+      ve.map(validationErrorMessage(_, includeInvalidValue)).mkString(", ")
 
     private def quoteIfString(v: Any): Any = v match {
       case s: String => s""""$s""""

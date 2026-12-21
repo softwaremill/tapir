@@ -10,7 +10,9 @@ import scala.collection.immutable.Seq
 private[lambda] case class AwsServerRequest(request: AwsRequest, attributes: AttributeMap = AttributeMap.Empty) extends ServerRequest {
   private val sttpUri: Uri = {
     val queryString = if (request.rawQueryString.nonEmpty) "?" + request.rawQueryString else ""
-    Uri.unsafeParse(s"$protocol://${request.requestContext.domainName.getOrElse("")}${request.rawPath}$queryString")
+    // an http(s) uri must have a host, so without a domain name the uri is relative
+    val schemeAndHost = request.requestContext.domainName.filter(_.nonEmpty).fold("")(d => s"$protocol://$d")
+    Uri.unsafeParse(s"$schemeAndHost${request.rawPath}$queryString")
   }
 
   override def protocol: String = request.headers.getOrElse("x-forwarded-proto", "http")

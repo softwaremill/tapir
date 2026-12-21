@@ -37,10 +37,6 @@ package object models {
   type IntegerParameterInt = Int
   type LongParameterInt = Long
   type StreamingOutput = io.circe.JsonObject
-  case class CreateAccessTokenRequest (
-    password: Option[String] = None,
-    username: Option[String] = None
-  )
 
   sealed trait ClearState_1BodyIn extends Product with java.io.Serializable
   case class ClearState_1Body0In(value: Array[Byte]) extends ClearState_1BodyIn
@@ -68,15 +64,6 @@ package object models {
   sealed trait ClearState_2BodyIn extends Product with java.io.Serializable
   case class ClearState_2Body0In(value: Array[Byte]) extends ClearState_2BodyIn
   case class ClearState_2BodyOption_ComponentStateEntity_In(value: Option[ComponentStateEntity]) extends ClearState_2BodyIn
-
-  case class UploadProcessGroupRequest (
-    clientId: String,
-    disconnectedNodeAcknowledged: Option[Boolean] = Some(false),
-    file: Option[sttp.model.Part[java.io.File]] = None,
-    groupName: String,
-    positionX: Double,
-    positionY: Double
-  )
 
   sealed trait GetProcessorRunStatusDetailsBodyIn extends Product with java.io.Serializable
   case class GetProcessorRunStatusDetailsBody0In(value: Array[Byte]) extends GetProcessorRunStatusDetailsBodyIn

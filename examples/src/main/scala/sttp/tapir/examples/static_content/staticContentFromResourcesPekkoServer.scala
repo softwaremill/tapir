@@ -1,8 +1,8 @@
 // {cat=Static content; effects=Future; server=Pekko HTTP}: Serving static files from resources
 
-//> using dep com.softwaremill.sttp.tapir::tapir-core:1.14.1
-//> using dep com.softwaremill.sttp.tapir::tapir-files:1.14.1
-//> using dep com.softwaremill.sttp.tapir::tapir-pekko-http-server:1.14.1
+//> using dep com.softwaremill.sttp.tapir::tapir-core:1.14.5
+//> using dep com.softwaremill.sttp.tapir::tapir-files:1.14.5
+//> using dep com.softwaremill.sttp.tapir::tapir-pekko-http-server:1.14.5
 
 package sttp.tapir.examples.static_content
 
@@ -23,7 +23,7 @@ import scala.io.StdIn
 
   // we're pretending to be a SPA application, that is we serve index.html if the requested resource cannot be found
   val resourceEndpoints = staticResourcesGetServerEndpoint[Future](emptyInput)(
-    this.getClass.getClassLoader,
+    Thread.currentThread().getContextClassLoader,
     "webapp",
     FilesOptions.default.defaultFile(List("index.html"))
   )

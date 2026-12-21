@@ -14,6 +14,8 @@ Add the sbt plugin to the `project/plugins.sbt`:
 addSbtPlugin("com.softwaremill.sttp.tapir" % "sbt-openapi-codegen" % "@VERSION@")
 ```
 
+On sbt 2, the plugin requires sbt 2.1.0 or newer.
+
 Enable the plugin for your project in the `build.sbt`:
 
 ```scala
@@ -187,6 +189,11 @@ cats-xml              "com.github.geirolz" %% "cats-xml"
 none
 ===================== ========================================================================================
 ```
+
+### Inline schemas
+
+Objects, enums and `oneOf`s declared inline will attempt to create types with increasingly-nested names (e.g. a property
+`bar` of `Foo` is named `FooBar`). In case of clashes, you'll need to extract one to a 'ref' with a unique name.
 
 ### Limitations
 

@@ -88,6 +88,8 @@ object TapirGeneratedEndpoints {
   sealed trait ADTWithDiscriminator
   sealed trait ADTWithDiscriminatorNoMapping
   sealed trait ADTWithoutDiscriminator
+  sealed trait PostInlineDeclarationsRequestCredentials { def `type`: String }
+  sealed trait PostInlineDeclarationsResponseCredentials { def `type`: String }
 
   type ListType = List[ByteString]
   type SomeBinaryType = io.circe.JsonObject
@@ -101,6 +103,18 @@ object TapirGeneratedEndpoints {
     implicit val enumCodecSupportAnEnum: ExtraParamSupport[AnEnum] =
       extraCodecSupport[AnEnum]("AnEnum", AnEnum)
   }
+  
+  sealed trait InlineApiKeyCredentialsType extends enumeratum.EnumEntry
+  object InlineApiKeyCredentialsType extends enumeratum.Enum[InlineApiKeyCredentialsType] {
+    val values = findValues
+    case object apiKey extends InlineApiKeyCredentialsType
+  }
+  
+  sealed trait InlineBasicAuthCredentialsType extends enumeratum.EnumEntry
+  object InlineBasicAuthCredentialsType extends enumeratum.Enum[InlineBasicAuthCredentialsType] {
+    val values = findValues
+    case object basicAuth extends InlineBasicAuthCredentialsType
+  }
 
   sealed trait PetStatus extends enumeratum.EnumEntry
   object PetStatus extends enumeratum.Enum[PetStatus] {
@@ -108,6 +122,14 @@ object TapirGeneratedEndpoints {
     case object available extends PetStatus
     case object pending extends PetStatus
     case object sold extends PetStatus
+  }
+  
+  sealed trait SubtypeWithoutD3E2 extends enumeratum.EnumEntry
+  object SubtypeWithoutD3E2 extends enumeratum.Enum[SubtypeWithoutD3E2] {
+    val values = findValues
+    case object A extends SubtypeWithoutD3E2
+    case object B extends SubtypeWithoutD3E2
+    case object C extends SubtypeWithoutD3E2
   }
   case class Abrdvark (
     b: Boolean
@@ -123,6 +145,16 @@ object TapirGeneratedEndpoints {
     setA: Set[String],
     setB: Option[Set[Int]] = None
   )
+  case class InlineApiKeyCredentials (
+    apiKey: String
+  ) extends PostInlineDeclarationsRequestCredentials with PostInlineDeclarationsResponseCredentials {
+    def `type`: String = "apiKey"
+  }
+  case class InlineBasicAuthCredentials (
+    username: String
+  ) extends PostInlineDeclarationsRequestCredentials with PostInlineDeclarationsResponseCredentials {
+    def `type`: String = "basicAuth"
+  }
   case class NotNullableThingy (
     uuid: java.util.UUID
   )
@@ -134,6 +166,34 @@ object TapirGeneratedEndpoints {
     tags: Option[Seq[Tag]] = None,
     tags2: Option[Seq[Tag2]] = None,
     status: Option[PetStatus] = None
+  )
+  case class PostInlineDeclarationsRequest (
+    name: String,
+    credentials: PostInlineDeclarationsRequestCredentials,
+    metadata: Option[PostInlineDeclarationsRequestMetadata] = None
+  )
+  case class PostInlineDeclarationsRequestMetadata (
+    origin: Option[String] = None
+  )
+  case class PostInlineDeclarationsResponse (
+    names: Seq[String],
+    credentials: PostInlineDeclarationsResponseCredentials
+  )
+  case class PostInlineSimpleObjectRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PostInlineSimpleObjectResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutInlineSimpleObjectRequest (
+    foo: String,
+    bar: Option[java.util.UUID] = None
+  )
+  case class PutInlineSimpleObjectResponse (
+    foo: String,
+    bar: Option[java.util.UUID] = None
   )
   case class SubtypeWithD1 (
     s: String,
@@ -161,14 +221,6 @@ object TapirGeneratedEndpoints {
     e2: Option[SubtypeWithoutD3E2] = None,
     absent: Option[String] = None
   ) extends ADTWithoutDiscriminator
-
-  sealed trait SubtypeWithoutD3E2 extends enumeratum.EnumEntry
-  object SubtypeWithoutD3E2 extends enumeratum.Enum[SubtypeWithoutD3E2] {
-    val values = findValues
-    case object A extends SubtypeWithoutD3E2
-    case object B extends SubtypeWithoutD3E2
-    case object C extends SubtypeWithoutD3E2
-  }
   case class Tag (
     id: Option[Long] = None,
     name: Option[String] = None
@@ -214,25 +266,7 @@ object TapirGeneratedEndpoints {
   sealed trait DeleteRedirectTestResponseHeader
   case class DeleteRedirectTestResponseHeader307(redirectHeader: String, secondHeader: String) extends DeleteRedirectTestResponseHeader
   case object DeleteRedirectTestResponseHeader204 extends DeleteRedirectTestResponseHeader
-
-  case class PutInlineSimpleObjectRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PutInlineSimpleObjectResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   sealed trait PutInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
-
-  case class PostInlineSimpleObjectRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PostInlineSimpleObjectResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   sealed trait DeleteInlineSimpleObjectResponseCode extends StatusCodeDisambig
   sealed trait DeleteInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
 
@@ -362,6 +396,15 @@ object TapirGeneratedEndpoints {
       .in(("xml" / "endpoint"))
       .in(xmlBody[Pet])
       .out(xmlBody[Pet].description("An object"))
+  
+  type PostInlineDeclarationsEndpoint = Endpoint[Unit, PostInlineDeclarationsRequest, Unit, PostInlineDeclarationsResponse, Any]
+  lazy val postInlineDeclarations: PostInlineDeclarationsEndpoint =
+    endpoint
+      .name("postInlineDeclarations")
+      .post
+      .in(("inline" / "declarations"))
+      .in(jsonBody[PostInlineDeclarationsRequest])
+      .out(jsonBody[PostInlineDeclarationsResponse].description("An object with an array property"))
 
   type PutInlineSimpleObjectEndpoint = Endpoint[Unit, PutInlineSimpleObjectRequest, (Array[Byte], PutInlineSimpleObjectResponseErrCode), PutInlineSimpleObjectResponse, Any]
   lazy val putInlineSimpleObject: PutInlineSimpleObjectEndpoint =
@@ -465,9 +508,9 @@ object TapirGeneratedEndpoints {
       .in(("wrapped-one-of"))
       .in(jsonBody[Option[Aardvark]])
       .out(jsonBody[Aardvark].description("OK"))
-
   
-  lazy val generatedEndpoints = List(putAdtTest, postAdtTest, getDynamicContentTypeTest, getOneofOptionTest, getRedirectTest, putRedirectTest, deleteRedirectTest, postGenericJson, postXmlEndpoint, putInlineSimpleObject, postInlineSimpleObject, deleteInlineSimpleObject, patchInlineSimpleObject, postCustomContentNegotiation, putCustomContentTypes, postCustomContentTypes, postUniqueItems, putWrappedOneOf, postWrappedOneOf)
+  
+  lazy val generatedEndpoints = List(putAdtTest, postAdtTest, getDynamicContentTypeTest, getOneofOptionTest, getRedirectTest, putRedirectTest, deleteRedirectTest, postGenericJson, postXmlEndpoint, postInlineDeclarations, putInlineSimpleObject, postInlineSimpleObject, deleteInlineSimpleObject, patchInlineSimpleObject, postCustomContentNegotiation, putCustomContentTypes, postCustomContentTypes, postUniqueItems, putWrappedOneOf, postWrappedOneOf)
 
   
   object Servers {

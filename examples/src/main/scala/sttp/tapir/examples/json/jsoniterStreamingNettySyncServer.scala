@@ -1,9 +1,9 @@
 // {cat=JSON; effects=Direct; server=Netty; JSON=jsoniter; docs=Swagger UI}: Receive JSON, parse it in a streaming way, expose documentation
 
-//> using dep com.softwaremill.sttp.tapir::tapir-core:1.14.1
-//> using dep com.softwaremill.sttp.tapir::tapir-jsoniter-scala:1.14.1
-//> using dep com.softwaremill.sttp.tapir::tapir-netty-server-sync:1.14.1
-//> using dep com.softwaremill.sttp.tapir::tapir-swagger-ui-bundle:1.14.1
+//> using dep com.softwaremill.sttp.tapir::tapir-core:1.14.5
+//> using dep com.softwaremill.sttp.tapir::tapir-jsoniter-scala:1.14.5
+//> using dep com.softwaremill.sttp.tapir::tapir-netty-server-sync:1.14.5
+//> using dep com.softwaremill.sttp.tapir::tapir-swagger-ui-bundle:1.14.5
 //> using dep ch.qos.logback:logback-classic:1.5.18
 //> using dep com.github.plokhotnyuk.jsoniter-scala::jsoniter-scala-macros:2.36.7
 
@@ -24,7 +24,7 @@ import ox.either
 import ox.either.*
 
 @main def jsoniterStreamingNettySyncServer(): Unit =
-  val logger = LoggerFactory.getLogger(this.getClass)
+  val logger = LoggerFactory.getLogger("jsoniterStreamingNettySyncServer")
   case class Person(name: String, age: Int) derives ConfiguredJsonValueCodec
 
   val streamPeopleEndpoint = endpoint.post
