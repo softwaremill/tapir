@@ -36,7 +36,7 @@ object DefaultValueRenderer {
       case ref: OpenapiSchemaRef =>
         renderStringWithName(value)(allModels, lookup(allModels, ref), ref.stripped)
       case OpenapiSchemaString(_, _, _, _) => JavaEscape.quote(value)
-      case OpenapiSchemaEnum(_, _, _)      => s"$name.${NameHelpers.safeEnumMemberName(value)}"
+      case OpenapiSchemaEnum(_, _, _)      => s"${NameHelpers.formatClassName(name)}.${NameHelpers.safeEnumMemberName(value)}"
       case OpenapiSchemaDate(_)            => s"""java.time.LocalDate.parse("${JavaEscape.escapeString(value)}")"""
       case OpenapiSchemaDateTime(_)        => s"""java.time.Instant.parse("${JavaEscape.escapeString(value)}")"""
       case OpenapiSchemaDuration(_)        => s"""java.time.Duration.parse("${JavaEscape.escapeString(value)}")"""
@@ -60,9 +60,9 @@ object DefaultValueRenderer {
             .mkString(", ")})"
       case OpenapiSchemaObject(properties, required, _, _) =>
         val kvsWithProps = kvs.map { case (k, v) => (k, (v, properties.get(k).getOrElse(errorForKey(k)))) }
-        s"$name(${kvsWithProps
+        s"${NameHelpers.formatClassName(name)}(${kvsWithProps
             .map { case (k, (v, p)) =>
-              s"""$k = ${render(allModels, p.`type`, p.`type`.nullable || !required.contains(k), RenderConfig())(v)}"""
+              s"""${NameHelpers.safeVariableName(k)} = ${render(allModels, p.`type`, p.`type`.nullable || !required.contains(k), RenderConfig())(v)}"""
             }
             .mkString(", ")})"
       case other => throw new IllegalArgumentException(s"Cannot render a map as type ${other.getClass.getName}")

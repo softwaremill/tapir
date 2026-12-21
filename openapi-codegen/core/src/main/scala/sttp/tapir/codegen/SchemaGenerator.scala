@@ -7,17 +7,17 @@ import sttp.tapir.codegen.openapi.models.OpenapiModels.OpenapiDocument
 import sttp.tapir.codegen.openapi.models.OpenapiSchemaType
 import sttp.tapir.codegen.openapi.models.OpenapiSchemaType._
 import sttp.tapir.codegen.util.JavaEscape
-import sttp.tapir.codegen.util.NameHelpers.{formatClassName, indent}
+import sttp.tapir.codegen.util.NameHelpers.{addName, formatClassName, formatValName, indent}
 
 import scala.collection.mutable
 
 object SchemaGenerator {
   def decl(isRecursive: Boolean): String = if (isRecursive) "def" else "lazy val"
   def schemaName(name: String) = {
-    s"${RootGenerator.uncapitalise(name)}TapirSchema"
+    s"${formatValName(name)}TapirSchema"
   }
   def shimSchemaName(name: String) = {
-    s"${RootGenerator.uncapitalise(name)}TapirSchemaRef"
+    s"${formatValName(name)}TapirSchemaRef"
   }
   def blockingMutualRefs(mutualRefs: Seq[String])(s: String): String = if (mutualRefs.isEmpty) s
   else {
@@ -282,24 +282,25 @@ object SchemaGenerator {
   }
 
   private def schemaForObject(name: String, recursionParams: (Boolean, Seq[String]), schema: OpenapiSchemaObject): String = {
+    val baseName = addName("", name)
     val subs = schema.properties.collect {
       case (k, OpenapiAnnotatedSchema(`type`: OpenapiSchemaObject, _, _)) =>
-        schemaForObject(s"$name${k.capitalize}", recursionParams, `type`)
+        schemaForObject(addName(baseName, k), recursionParams, `type`)
       case (k, OpenapiAnnotatedSchema(OpenapiSchemaArray(`type`: OpenapiSchemaObject, _, _, _), _, _)) =>
-        schemaForObject(s"$name${k.capitalize}Item", recursionParams, `type`)
+        schemaForObject(addName(addName(baseName, k), "item"), recursionParams, `type`)
       case (k, OpenapiAnnotatedSchema(OpenapiSchemaMap(`type`: OpenapiSchemaObject, _, _), _, _)) =>
-        schemaForObject(s"$name${k.capitalize}Item", recursionParams, `type`)
-      case (k, OpenapiAnnotatedSchema(_: OpenapiSchemaEnum, _, _))                              => schemaForEnum(s"$name${k.capitalize}")
+        schemaForObject(addName(addName(baseName, k), "item"), recursionParams, `type`)
+      case (k, OpenapiAnnotatedSchema(_: OpenapiSchemaEnum, _, _))                              => schemaForEnum(addName(baseName, k))
       case (k, OpenapiAnnotatedSchema(OpenapiSchemaArray(_: OpenapiSchemaEnum, _, _, _), _, _)) =>
-        schemaForEnum(s"$name${k.capitalize}Item")
+        schemaForEnum(addName(addName(baseName, k), "item"))
       case (k, OpenapiAnnotatedSchema(OpenapiSchemaMap(_: OpenapiSchemaEnum, _, _), _, _)) =>
-        schemaForEnum(s"$name${k.capitalize}Item")
+        schemaForEnum(addName(addName(baseName, k), "item"))
     } match {
       case s if s.isEmpty => ""
       case s              => s.mkString("", "\n", "\n")
     }
     val (isRecursive, mutualRefs) = recursionParams
-    s"${subs}implicit ${decl(isRecursive)} ${schemaName(name)}: sttp.tapir.Schema[${formatClassName(name)}] = ${blockingMutualRefs(mutualRefs)("sttp.tapir.Schema.derived")}"
+    s"${subs}implicit ${decl(isRecursive)} ${schemaName(baseName)}: sttp.tapir.Schema[${formatClassName(baseName)}] = ${blockingMutualRefs(mutualRefs)("sttp.tapir.Schema.derived")}"
   }
   private def schemaForMapOrArray(name: String, recursionParams: (Boolean, Seq[String]), schema: OpenapiSchemaType): String = {
     val subs = schema match {
@@ -309,7 +310,9 @@ object SchemaGenerator {
     subs.fold("")("\n" + _)
   }
   private def schemaForEnum(name: String): String =
-    s"""implicit lazy val ${schemaName(name)}: sttp.tapir.Schema[${formatClassName(name)}] = sttp.tapir.Schema.derivedEnumeration.defaultStringBased"""
+    s"""implicit lazy val ${schemaName(name)}: sttp.tapir.Schema[${formatClassName(
+        name
+      )}] = sttp.tapir.Schema.derivedEnumeration.defaultStringBased"""
 
   private def genADTSchema(
       name: String,
@@ -373,12 +376,13 @@ object SchemaGenerator {
       case other                                         =>
         throw new IllegalArgumentException(s"Unsupported wrapped oneOf type $other for $name")
     }
+    val className = formatClassName(name)
     def wrapperCaseName(t: OpenapiSchemaSimpleType): String = t match {
-      case _: OpenapiSchemaBoolean     => s"${name}Boolean"
-      case n: OpenapiSchemaNumericType => s"$name${n.scalaType}"
-      case s: OpenapiSchemaStringType  => s"$name${s.disambiguationSuffix}"
-      case r: OpenapiSchemaRef         => s"$name${r.stripped}"
-      case _: OpenapiSchemaAny         => s"${name}Json"
+      case _: OpenapiSchemaBoolean     => s"${className}Boolean"
+      case n: OpenapiSchemaNumericType => s"$className${n.scalaType}"
+      case s: OpenapiSchemaStringType  => s"$className${s.disambiguationSuffix}"
+      case r: OpenapiSchemaRef         => s"$className${formatClassName(r.stripped)}"
+      case _: OpenapiSchemaAny         => s"${className}Json"
       case other                       =>
         throw new IllegalArgumentException(s"Unsupported wrapped oneOf type $other for $name")
     }

@@ -24,7 +24,7 @@ import sttp.tapir.codegen.openapi.models.OpenapiSchemaType.{
 }
 import sttp.tapir.codegen.dedup.PackageReuseContext
 import sttp.tapir.codegen.util.JavaEscape
-import sttp.tapir.codegen.util.NameHelpers.{addName, formatClassName, indent, uncapitalise}
+import sttp.tapir.codegen.util.NameHelpers.{addName, formatClassName, formatValName, indent}
 
 object ZioSerdeImpl {
 
@@ -43,7 +43,7 @@ object ZioSerdeImpl {
       PackageReuseContext.isReusedSchema(name, packageReuse) &&
       packageReuse.dependencyMeta.allTransitiveJsonParamRefs.contains(name)
     ) {
-      val uncapitalisedName = uncapitalise(name)
+      val uncapitalisedName = formatValName(name)
       val codecName = s"${uncapitalisedName}JsonCodec"
       Some(s"implicit lazy val $codecName: zio.json.JsonCodec[${formatClassName(name)}] = $inheritedImpl.$codecName")
     } else None
@@ -91,18 +91,19 @@ object ZioSerdeImpl {
   }
 
   private def genZioObjectSerde(name: String, schema: OpenapiSchemaObject): String = {
+    val baseName = addName("", name)
     val subs = schema.properties.collect {
-      case (k, OpenapiAnnotatedSchema(`type`: OpenapiSchemaObject, _, _)) => genZioObjectSerde(addName(name, k), `type`)
+      case (k, OpenapiAnnotatedSchema(`type`: OpenapiSchemaObject, _, _)) => genZioObjectSerde(addName(baseName, k), `type`)
       case (k, OpenapiAnnotatedSchema(OpenapiSchemaArray(`type`: OpenapiSchemaObject, _, _, _), _, _)) =>
-        genZioObjectSerde(addName(addName(name, k), "item"), `type`)
+        genZioObjectSerde(addName(addName(baseName, k), "item"), `type`)
       case (k, OpenapiAnnotatedSchema(OpenapiSchemaMap(`type`: OpenapiSchemaObject, _, _), _, _)) =>
-        genZioObjectSerde(addName(addName(name, k), "item"), `type`)
+        genZioObjectSerde(addName(addName(baseName, k), "item"), `type`)
     } match {
       case s if s.isEmpty => ""
       case s              => s.mkString("", "\n", "\n")
     }
-    val uncapitalisedName = uncapitalise(name)
-    val className = formatClassName(name)
+    val uncapitalisedName = formatValName(baseName)
+    val className = formatClassName(baseName)
     s"""${subs}implicit lazy val ${uncapitalisedName}JsonDecoder: zio.json.JsonDecoder[$className] = zio.json.DeriveJsonDecoder.gen[$className]
        |implicit lazy val ${uncapitalisedName}JsonEncoder: zio.json.JsonEncoder[$className] = zio.json.DeriveJsonEncoder.gen[$className]""".stripMargin
   }
@@ -117,7 +118,7 @@ object ZioSerdeImpl {
   }
 
   private def genZioEnumSerde(name: String): String = {
-    val uncapitalisedName = uncapitalise(name)
+    val uncapitalisedName = formatValName(name)
     val className = formatClassName(name)
     s"""
        |implicit lazy val ${uncapitalisedName}JsonCodec: zio.json.JsonCodec[$className] = zio.json.JsonCodec[$className](
@@ -132,7 +133,7 @@ object ZioSerdeImpl {
       name: String,
       validateNonDiscriminatedOneOfs: Boolean
   ): String = {
-    val uncapitalisedName = uncapitalise(name)
+    val uncapitalisedName = formatValName(name)
     val className = formatClassName(name)
 
     schema match {
@@ -149,7 +150,9 @@ object ZioSerdeImpl {
         val encoders = subtypeNames
           .map { t =>
             val jsonTypeName = JavaEscape.escapeString(schemaToJsonMapping(t))
-            s"""case x: ${formatClassName(t)} => zio.json.ast.Json.decoder.decodeJson(zio.json.JsonEncoder[${formatClassName(t)}].encodeJson(x)).getOrElse(throw new RuntimeException("Unable to encode tagged ADT type ${name} to json")).mapObject(_.add("${JavaEscape
+            s"""case x: ${formatClassName(t)} => zio.json.ast.Json.decoder.decodeJson(zio.json.JsonEncoder[${formatClassName(
+                t
+              )}].encodeJson(x)).getOrElse(throw new RuntimeException("Unable to encode tagged ADT type ${name} to json")).mapObject(_.add("${JavaEscape
                 .escapeString(discriminator.propertyName)}", zio.json.ast.Json.Str("$jsonTypeName")))"""
           }
           .mkString("\n")
@@ -180,8 +183,12 @@ object ZioSerdeImpl {
           case other => throw new IllegalArgumentException(s"oneOf subtypes must be refs to explicit schema models, found $other for $name")
         }
         if (validateNonDiscriminatedOneOfs) checkForSoundness(name, allSchemas)(schema.types.map(_.asInstanceOf[OpenapiSchemaRef]))
-        val encoders = subtypeNames.map(t => s"case x: ${formatClassName(t)} => zio.json.JsonEncoder[${formatClassName(t)}].unsafeEncode(x, indent, out)").mkString("\n")
-        val decoders = subtypeNames.map(t => s"zio.json.JsonDecoder[${formatClassName(t)}].asInstanceOf[zio.json.JsonDecoder[$className]]").mkString(",\n")
+        val encoders = subtypeNames
+          .map(t => s"case x: ${formatClassName(t)} => zio.json.JsonEncoder[${formatClassName(t)}].unsafeEncode(x, indent, out)")
+          .mkString("\n")
+        val decoders = subtypeNames
+          .map(t => s"zio.json.JsonDecoder[${formatClassName(t)}].asInstanceOf[zio.json.JsonDecoder[$className]]")
+          .mkString(",\n")
         s"""implicit lazy val ${uncapitalisedName}JsonEncoder: zio.json.JsonEncoder[$className] = new zio.json.JsonEncoder[$className] {
            |  override def unsafeEncode(v: $className, indent: Option[Int], out: zio.json.internal.Write): Unit = {
            |    v match {
@@ -200,7 +207,7 @@ object ZioSerdeImpl {
       name: String,
       schema: OpenapiSchemaOneOf
   ): String = {
-    val uncapitalisedName = uncapitalise(name)
+    val uncapitalisedName = formatValName(name)
     val className = formatClassName(name)
     val (refSchemas, otherSchemas) = schema.types.partition(_.isInstanceOf[OpenapiSchemaRef])
     val maybeBoolSchema = otherSchemas.collectFirst { case b: OpenapiSchemaBoolean => b }
@@ -212,7 +219,7 @@ object ZioSerdeImpl {
 
     val childNameAndSerde = refSchemas.map { case ref: OpenapiSchemaRef =>
       val typeName = ref.stripped
-      typeName -> s"${uncapitalise(typeName)}JsonDecoder"
+      typeName -> s"${formatValName(typeName)}JsonDecoder"
     }
     val doBoolDecode = maybeBoolSchema.map { _ =>
       s"zio.json.JsonDecoder[Boolean].map(${className}Boolean(_)).asInstanceOf[zio.json.JsonDecoder[$className]]"

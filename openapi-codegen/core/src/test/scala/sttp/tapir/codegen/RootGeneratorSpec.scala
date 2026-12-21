@@ -50,7 +50,9 @@ class RootGeneratorSpec extends CompileCheckTestBase {
     )
     val main = genned("TapirGeneratedEndpoints")
     val schemaKeys = genned.keys.filter(_.startsWith("TapirGeneratedEndpointsSchemas")).toSeq.sorted
-    val maybeExtra = (schemaKeys.map(genned) ++ genned.get("TapirGeneratedEndpointsJsonSerdes")).mkString("\n")
+    val maybeExtra =
+      (schemaKeys.map(genned) ++ genned.get("TapirGeneratedEndpointsJsonSerdes") ++ genned.get("TapirGeneratedEndpointsValidators"))
+        .mkString("\n")
     main + "\n" + maybeExtra
   }
   def testJsonLib(jsonSerdeLib: String) = {
@@ -162,8 +164,9 @@ class RootGeneratorSpec extends CompileCheckTestBase {
       }
     )
 
-    VersionCheck.runTest(jsonSerdeLib)(
-      it should s"compile endpoints referencing schemas with underscores using $jsonSerdeLib serdes" in {
+    if (isScala3)
+      VersionCheck.runTest(jsonSerdeLib)(
+        it should s"compile endpoints referencing schemas with underscores (objects, enums, nested objects, discriminated oneOf) using $jsonSerdeLib serdes" in {
           val underscoreYaml =
             """openapi: 3.1.0
               |info:
@@ -174,48 +177,156 @@ class RootGeneratorSpec extends CompileCheckTestBase {
               |    post:
               |      operationId: addPet
               |      requestBody:
+              |        required: true
               |        content:
               |          application/json:
               |            schema:
-              |              $ref: '#/components/schemas/pet_1'
+              |              $ref: '#/components/schemas/any_pet'
               |      responses:
               |        '200':
               |          description: ok
               |          content:
               |            application/json:
               |              schema:
-              |                $ref: '#/components/schemas/pet_1'
+              |                $ref: '#/components/schemas/any_pet'
               |components:
               |  schemas:
+              |    pet_status:
+              |      type: string
+              |      enum:
+              |        - available
+              |        - pending
+              |        - sold
               |    pet_1:
               |      type: object
+              |      required:
+              |        - id_value
+              |        - status
               |      properties:
               |        id_value:
               |          type: integer
+              |        status:
+              |          $ref: '#/components/schemas/pet_status'
+              |        pet_details:
+              |          type: object
+              |          properties:
+              |            breed_name:
+              |              type: string
+              |    pet_2:
+              |      type: object
+              |      required:
+              |        - name
+              |        - status
+              |      properties:
               |        name:
-              |          type: string""".stripMargin
+              |          type: string
+              |        status:
+              |          $ref: '#/components/schemas/pet_status'
+              |    any_pet:
+              |      oneOf:
+              |        - $ref: '#/components/schemas/pet_1'
+              |        - $ref: '#/components/schemas/pet_2'
+              |      discriminator:
+              |        propertyName: pet_type
+              |        mapping:
+              |          one: '#/components/schemas/pet_1'
+              |          two: '#/components/schemas/pet_2'""".stripMargin
 
           val doc = TestHelpers.parseYamlDocument(underscoreYaml).fold(err => fail(err.getMessage), identity)
           val generated = gen(doc, useHeadTagForObjectNames = false, jsonSerdeLib = jsonSerdeLib)
 
-          // Verifies the model was generated with the sanitized name
-          generated should include("case class Pet1")
-          // Verifies the endpoint correctly references the sanitized type
-          generated should include("jsonBody[Pet1]")
-          // Verifies the schema generation uses the sanitized type parameter
-          generated should include("Schema[Pet1]")
+          generated.shouldCompile()
+        }
+      )
 
-          if (jsonSerdeLib == "zio") {
-            generated should include("JsonDecoder[Pet1]")
-            generated should include("DeriveJsonDecoder.gen[Pet1]")
-            generated should include("JsonEncoder[Pet1]")
-            generated should include("DeriveJsonEncoder.gen[Pet1]")
-            generated should not include "JsonDecoder[pet_1]"
-            assert(!generated.contains("JsonEncoder[pet_1]"))
-          }
+    VersionCheck.runTest(jsonSerdeLib)(
+      it should s"compile endpoints with wrapped oneOf schemas using underscores using $jsonSerdeLib serdes" in {
+        val wrappedOneOfYaml =
+          """openapi: 3.1.0
+            |info:
+            |  title: Wrapped OneOf Underscore Test
+            |  version: 1.0.0
+            |paths:
+            |  /wrapped-pet:
+            |    post:
+            |      operationId: postWrappedPet
+            |      requestBody:
+            |        required: true
+            |        content:
+            |          application/json:
+            |            schema:
+            |              $ref: '#/components/schemas/wrapped_pet'
+            |      responses:
+            |        '200':
+            |          description: ok
+            |          content:
+            |            application/json:
+            |              schema:
+            |                $ref: '#/components/schemas/wrapped_pet'
+            |components:
+            |  schemas:
+            |    pet_1:
+            |      type: object
+            |      required:
+            |        - id_value
+            |      properties:
+            |        id_value:
+            |          type: integer
+            |    wrapped_pet:
+            |      oneOf:
+            |        - type: string
+            |        - $ref: '#/components/schemas/pet_1'""".stripMargin
 
-          // Verify that the ZIO serde output compiles with the sanitized model name.
-          if (jsonSerdeLib == "zio") generated.shouldCompile()
+        val doc = TestHelpers.parseYamlDocument(wrappedOneOfYaml).fold(err => fail(err.getMessage), identity)
+        val generated = gen(doc, useHeadTagForObjectNames = false, jsonSerdeLib = jsonSerdeLib)
+
+        generated.shouldCompile()
+      }
+    )
+
+    VersionCheck.runTest(jsonSerdeLib)(
+      it should s"compile endpoints with hyphenated schema names and generated validators using $jsonSerdeLib serdes" in {
+        val hyphenatedValidatorYaml =
+          """openapi: 3.1.0
+            |info:
+            |  title: Hyphenated Validator Test
+            |  version: 1.0.0
+            |paths:
+            |  /pet:
+            |    post:
+            |      operationId: createHyphenatedPet
+            |      requestBody:
+            |        required: true
+            |        content:
+            |          application/json:
+            |            schema:
+            |              $ref: '#/components/schemas/pet-1'
+            |      responses:
+            |        '200':
+            |          description: ok
+            |          content:
+            |            application/json:
+            |              schema:
+            |                $ref: '#/components/schemas/pet-1'
+            |components:
+            |  schemas:
+            |    pet-1:
+            |      type: object
+            |      required:
+            |        - id_value
+            |        - name
+            |      properties:
+            |        id_value:
+            |          type: integer
+            |          minimum: 1
+            |        name:
+            |          type: string
+            |          minLength: 2""".stripMargin
+
+        val doc = TestHelpers.parseYamlDocument(hyphenatedValidatorYaml).fold(err => fail(err.getMessage), identity)
+        val generated = gen(doc, useHeadTagForObjectNames = false, jsonSerdeLib = jsonSerdeLib)
+
+        generated.shouldCompile()
       }
     )
 

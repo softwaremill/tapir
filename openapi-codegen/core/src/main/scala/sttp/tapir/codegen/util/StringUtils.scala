@@ -74,15 +74,9 @@ object NameHelpers {
     .map { case (part, 0) => part; case (part, _) => part.capitalize }
     .mkString
 
-  // Formats an OpenAPI schema name into a valid, safe Scala class name (e.g., "pet_1" -> "Pet1")
-  def formatClassName(name: String): String = {
-    safeVariableName(
-      name.replace('_', ' ')
-          .replace('-', ' ')
-          .replace('.', ' ')
-          .replace('+', ' ')
-          .capitalize
-          .replace(" ", "")
-    )
-  }
+  // Formats an OpenAPI schema name into a valid, safe Scala class name (e.g., "pet_1" -> "Pet1", "pet_status" -> "Petstatus")
+  def formatClassName(name: String): String = safeVariableName(addName("", name))
+
+  // Derives a camelCase identifier prefix from an OpenAPI schema name (e.g., "pet_1" -> "pet1", "pet-status" -> "petstatus")
+  def formatValName(name: String): String = uncapitalise(addName("", name))
 }

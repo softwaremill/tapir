@@ -24,7 +24,7 @@ import sttp.tapir.codegen.openapi.models.OpenapiSchemaType.{
 }
 import sttp.tapir.codegen.dedup.PackageReuseContext
 import sttp.tapir.codegen.util.JavaEscape
-import sttp.tapir.codegen.util.NameHelpers.{addName, indent, uncapitalise}
+import sttp.tapir.codegen.util.NameHelpers.{addName, formatClassName, formatValName, indent}
 
 object JsoniterSerdeImpl {
 
@@ -103,7 +103,7 @@ object JsoniterSerdeImpl {
     def jsoniterParentImpl(name: String, enumLike: Boolean = false, skipCheck: Boolean = false): Option[Seq[String]] =
       if (hasExistingDefn(name, enumLike, skipCheck)) {
         val codecName = getJsoniterName(name)
-        Some(Seq(s"implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$name] = $inheritedImpl.$codecName"))
+        Some(Seq(s"implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[${formatClassName(name)}] = $inheritedImpl.$codecName"))
       } else None
 
     val wrappedOneOfNames = resolvableNonClassyOneOfSchemas
@@ -187,7 +187,7 @@ object JsoniterSerdeImpl {
   }
 
   private def getJsoniterName(name: String): String = {
-    val uncapitalisedName = uncapitalise(name)
+    val uncapitalisedName = formatValName(name)
     s"${uncapitalisedName}JsonCodec"
   }
 
@@ -195,15 +195,16 @@ object JsoniterSerdeImpl {
       name: String
   ): String = {
     val codecName = getJsoniterName(name)
+    val className = formatClassName(name)
     if (supertypes.exists(_.discriminator.isDefined))
       throw new NotImplementedError(
         s"A class cannot be used both in a oneOf with discriminator and at the top level when using jsoniter serdes at $name"
       )
     else {
       if (useCustomJsoniterSerdes)
-        s"""implicit lazy val $codecName: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[${name}] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike"""
+        s"""implicit lazy val $codecName: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[${className}] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike"""
       else
-        s"""implicit lazy val $codecName: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[${name}] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.make($jsoniterBaseConfig)"""
+        s"""implicit lazy val $codecName: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[${className}] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.make($jsoniterBaseConfig)"""
     }
   }
 
@@ -226,20 +227,22 @@ object JsoniterSerdeImpl {
 
   private def genJsoniterEnumSerde(useCustomJsoniterSerdes: Boolean, name: String): String = {
     val codecName = getJsoniterName(name)
+    val className = formatClassName(name)
     if (useCustomJsoniterSerdes)
       s"""
-         |implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$name] = $jsoniterPkgMacros.JsonCodecMaker.makeOpenapiLikeWithoutDiscriminator""".stripMargin
+         |implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$className] = $jsoniterPkgMacros.JsonCodecMaker.makeOpenapiLikeWithoutDiscriminator""".stripMargin
     else s"""
-            |implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[${name}] = $jsoniterPkgMacros.JsonCodecMaker.make($jsoniterEnumConfig)""".stripMargin
+            |implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$className] = $jsoniterPkgMacros.JsonCodecMaker.make($jsoniterEnumConfig)""".stripMargin
   }
 
   private def genJsoniterNamedSerde(useCustomJsoniterSerdes: Boolean, name: String): String = {
     val codecName = getJsoniterName(name)
+    val className = formatClassName(name)
     if (useCustomJsoniterSerdes)
       s"""
-         |implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$name] = $jsoniterPkgMacros.JsonCodecMaker.makeOpenapiLike""".stripMargin
+         |implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$className] = $jsoniterPkgMacros.JsonCodecMaker.makeOpenapiLike""".stripMargin
     else s"""
-            |implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$name] = $jsoniterPkgMacros.JsonCodecMaker.make($jsoniterBaseConfig)""".stripMargin
+            |implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$className] = $jsoniterPkgMacros.JsonCodecMaker.make($jsoniterBaseConfig)""".stripMargin
   }
 
   private def generateJsoniterAdtSerde(
@@ -250,6 +253,7 @@ object JsoniterSerdeImpl {
       useCustomJsoniterSerdes: Boolean
   ): String = {
     val codecName = getJsoniterName(name)
+    val traitClassName = formatClassName(name)
     schema match {
       case OpenapiSchemaOneOf(_, Some(discriminator)) =>
         def subtypeNames = schema.types.map {
@@ -258,8 +262,8 @@ object JsoniterSerdeImpl {
         }
         val schemaToJsonMapping = discriminator.mapping match {
           case Some(mapping) =>
-            mapping.map { case (jsonValue, fullRef) => fullRef.stripPrefix("#/components/schemas/") -> jsonValue }
-          case None => subtypeNames.map(s => s -> s).toMap
+            mapping.map { case (jsonValue, fullRef) => formatClassName(fullRef.stripPrefix("#/components/schemas/")) -> jsonValue }
+          case None => subtypeNames.map(s => formatClassName(s) -> s).toMap
         }
         val body = if (schemaToJsonMapping.exists { case (className, jsonValue) => className != jsonValue }) {
           val discriminatorMap = indent(2)(
@@ -267,31 +271,30 @@ object JsoniterSerdeImpl {
               .map { case (k, v) => s"""case "${JavaEscape.escapeString(k)}" => "${JavaEscape.escapeString(v)}"""" }
               .mkString("\n", "\n", "\n")
           )
-          val codecName = getJsoniterName(name)
           val serde =
             if (useCustomJsoniterSerdes)
-              s"""implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$name] = $jsoniterPkgMacros.JsonCodecMaker.makeOpenapiLike("${JavaEscape
+              s"""implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$traitClassName] = $jsoniterPkgMacros.JsonCodecMaker.makeOpenapiLike("${JavaEscape
                   .escapeString(discriminator.propertyName)}", {$discriminatorMap})"""
             else {
               val config =
                 s"""$jsoniterBaseConfig.withRequireDiscriminatorFirst(false).withDiscriminatorFieldName(Some("${JavaEscape.escapeString(
                     discriminator.propertyName
                   )}")).withAdtLeafClassNameMapper(x => com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.simpleClassName(x) match {$discriminatorMap})"""
-              s"implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$name] = $jsoniterPkgMacros.JsonCodecMaker.make($config)"
+              s"implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$traitClassName] = $jsoniterPkgMacros.JsonCodecMaker.make($config)"
             }
 
           s"""$serde
              |""".stripMargin
         } else {
           if (useCustomJsoniterSerdes)
-            s"""implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$name] = $jsoniterPkgMacros.JsonCodecMaker.makeOpenapiLike("${JavaEscape
+            s"""implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$traitClassName] = $jsoniterPkgMacros.JsonCodecMaker.makeOpenapiLike("${JavaEscape
                 .escapeString(discriminator.propertyName)}")"""
           else {
             val config =
               s"""$jsoniterBaseConfig.withRequireDiscriminatorFirst(false).withDiscriminatorFieldName(Some("${JavaEscape.escapeString(
                   discriminator.propertyName
                 )}"))"""
-            s"implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$name] = $jsoniterPkgMacros.JsonCodecMaker.make($config)"
+            s"implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$traitClassName] = $jsoniterPkgMacros.JsonCodecMaker.make($config)"
           }
         }
         body
@@ -299,29 +302,32 @@ object JsoniterSerdeImpl {
       case OpenapiSchemaOneOf(schemas, None) =>
         if (validateNonDiscriminatedOneOfs) JsonHelpers.checkForSoundness(name, allSchemas)(schema.types)
         val childNameAndSerde = schemas.collect { case ref: OpenapiSchemaRef =>
-          val name = ref.stripped
-          name -> s"${uncapitalise(name)}JsonCodec"
+          val rawName = ref.stripped
+          formatClassName(rawName) -> getJsoniterName(rawName)
         }
         val childSerdes = childNameAndSerde.map(_._2)
         val doDecode = childSerdes.mkString("List(\n  ", ",\n  ", ")\n") +
-          indent(2)(s""".foldLeft(Option.empty[$name]) {
+          indent(2)(s""".foldLeft(Option.empty[$traitClassName]) {
                        |  case (Some(v), _) => Some(v)
                        |  case (None, next) =>
                        |    in.setMark()
-                       |    scala.util.Try(next.asInstanceOf[$jsoniterPkgCore.JsonValueCodec[$name]].decodeValue(in, default))
+                       |    scala.util.Try(next.asInstanceOf[$jsoniterPkgCore.JsonValueCodec[$traitClassName]].decodeValue(in, default))
                        |      .fold(_ => { in.rollbackToMark(); None }, succ => Some(succ))
                        |}.getOrElse(throw new RuntimeException("Unable to decode json to untagged ADT type ${name}"))""".stripMargin)
-        val doEncode = childNameAndSerde.map { case (name, serdeName) => s"case x: $name => $serdeName.encodeValue(x, out)" }.mkString("\n")
+        val doEncode =
+          childNameAndSerde
+            .map { case (subClassName, serdeName) => s"case x: $subClassName => $serdeName.encodeValue(x, out)" }
+            .mkString("\n")
         val serde =
-          s"""implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$name] = new $jsoniterPkgCore.JsonValueCodec[$name] {
-             |  def decodeValue(in: $jsoniterPkgCore.JsonReader, default: $name): $name = {
+          s"""implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$traitClassName] = new $jsoniterPkgCore.JsonValueCodec[$traitClassName] {
+             |  def decodeValue(in: $jsoniterPkgCore.JsonReader, default: $traitClassName): $traitClassName = {
              |${indent(4)(doDecode)}
              |  }
-             |  def encodeValue(x: $name, out: $jsoniterPkgCore.JsonWriter): Unit = x match {
+             |  def encodeValue(x: $traitClassName, out: $jsoniterPkgCore.JsonWriter): Unit = x match {
              |${indent(4)(doEncode)}
              |  }
              |
-             |  def nullValue: $name = ${childSerdes.head}.nullValue
+             |  def nullValue: $traitClassName = ${childSerdes.head}.nullValue
              |}""".stripMargin
         serde
     }
@@ -332,6 +338,7 @@ object JsoniterSerdeImpl {
       schema: OpenapiSchemaOneOf
   ): String = {
     val codecName = getJsoniterName(name)
+    val className = formatClassName(name)
     val (refSchemas, otherSchemas) = schema.types.partition(_.isInstanceOf[OpenapiSchemaRef])
     val maybeBoolSchema = otherSchemas.collectFirst { case b: OpenapiSchemaBoolean => b }
     val maybeNumericSchema = otherSchemas.collectFirst { case n: OpenapiSchemaNumericType => n }
@@ -339,19 +346,19 @@ object JsoniterSerdeImpl {
     val stringSchemas = otherSchemas.collect { case a: OpenapiSchemaStringType => a }
 
     val childNameAndSerde = refSchemas.map { case ref: OpenapiSchemaRef =>
-      val name = ref.stripped
-      name -> s"${uncapitalise(name)}JsonCodec"
+      val rawName = ref.stripped
+      formatClassName(rawName) -> getJsoniterName(rawName)
     }
     val doBoolDecode = maybeBoolSchema.map { _ =>
       s"""() => {
          |  in.setMark()
-         |  scala.util.Try(in.readBoolean()).fold(_ => { in.rollbackToMark(); None }, succ => Some(${name}Boolean(succ)))
+         |  scala.util.Try(in.readBoolean()).fold(_ => { in.rollbackToMark(); None }, succ => Some(${className}Boolean(succ)))
          |}""".stripMargin
     }.toSeq
     val doNumericDecode = maybeNumericSchema.map { s =>
       s"""() => {
          |  in.setMark()
-         |  scala.util.Try(in.read${s.scalaType}()).fold(_ => { in.rollbackToMark(); None }, succ => Some($name${s.scalaType}(succ)))
+         |  scala.util.Try(in.read${s.scalaType}()).fold(_ => { in.rollbackToMark(); None }, succ => Some($className${s.scalaType}(succ)))
          |}""".stripMargin
     }.toSeq
     val doStringDecodes =
@@ -360,11 +367,11 @@ object JsoniterSerdeImpl {
         val tries = stringSchemas.zipWithIndex
           .map { case (s, i) =>
             val (parseImpl, wrapper) = s match {
-              case _: OpenapiSchemaDate     => "java.time.LocalDate.parse(succ)" -> s"${name}Date"
-              case _: OpenapiSchemaDateTime => "java.time.Instant.parse(succ)" -> s"${name}DateTime"
-              case _: OpenapiSchemaDuration => "java.time.Duration.parse(succ)" -> s"${name}Duration"
-              case _: OpenapiSchemaUUID     => "java.util.UUID.fromString(succ)" -> s"${name}UUID"
-              case _                        => "succ" -> s"${name}String"
+              case _: OpenapiSchemaDate     => "java.time.LocalDate.parse(succ)" -> s"${className}Date"
+              case _: OpenapiSchemaDateTime => "java.time.Instant.parse(succ)" -> s"${className}DateTime"
+              case _: OpenapiSchemaDuration => "java.time.Duration.parse(succ)" -> s"${className}Duration"
+              case _: OpenapiSchemaUUID     => "java.util.UUID.fromString(succ)" -> s"${className}UUID"
+              case _                        => "succ" -> s"${className}String"
             }
             if (i == 0) s"Some(scala.util.Try($parseImpl).map($wrapper(_))" else s".orElse(scala.util.Try($parseImpl).map($wrapper(_)))"
           }
@@ -389,37 +396,37 @@ object JsoniterSerdeImpl {
            |() => {
            |  in.setMark()
            |  scala.util.Try($serdeName.decodeValue(in, null.asInstanceOf[$typeName]))
-           |    .fold(_ => { in.rollbackToMark(); None }, succ => Some($name${typeName.capitalize}(succ)))
+           |    .fold(_ => { in.rollbackToMark(); None }, succ => Some($className$typeName(succ)))
            |}""".stripMargin
       }
-    val doAnyDecode = maybeAnySchema.map { _ => s"() => Some(${name}Json(anyJsonSupport.decodeValue(in, io.circe.Json.Null)))" }
+    val doAnyDecode = maybeAnySchema.map { _ => s"() => Some(${className}Json(anyJsonSupport.decodeValue(in, io.circe.Json.Null)))" }
     val doDecode = (doBoolDecode ++ doNumericDecode ++ doStringDecodes ++ doRefDecodes ++ doAnyDecode).mkString(",\n")
     val doEncode =
-      (maybeBoolSchema.map { s => s"case x: ${name}Boolean => out.writeVal(x.v)" }.toSeq ++
-        maybeNumericSchema.map { s => s"case x: $name${s.scalaType} => out.writeVal(x.v)" }.toSeq ++
-        maybeAnySchema.map { s => s"case x: ${name}Json => anyJsonSupport.encodeValue(x.v, out)" }.toSeq ++
+      (maybeBoolSchema.map { _ => s"case x: ${className}Boolean => out.writeVal(x.v)" }.toSeq ++
+        maybeNumericSchema.map { s => s"case x: $className${s.scalaType} => out.writeVal(x.v)" }.toSeq ++
+        maybeAnySchema.map { _ => s"case x: ${className}Json => anyJsonSupport.encodeValue(x.v, out)" }.toSeq ++
         stringSchemas.map {
-          case s: OpenapiSchemaString => s"case x: ${name}String => out.writeVal(x.v)"
+          case s: OpenapiSchemaString => s"case x: ${className}String => out.writeVal(x.v)"
           case s                      =>
-            s"case x: ${name}${s.disambiguationSuffix} => out.writeVal(x.v.toString)"
+            s"case x: ${className}${s.disambiguationSuffix} => out.writeVal(x.v.toString)"
         } ++
-        childNameAndSerde.map { case (subName, serdeName) => s"case x: $name${subName} => $serdeName.encodeValue(x.v, out)" })
+        childNameAndSerde.map { case (subName, serdeName) => s"case x: $className${subName} => $serdeName.encodeValue(x.v, out)" })
         .mkString("\n")
     val serde =
-      s"""implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$name] = new $jsoniterPkgCore.JsonValueCodec[$name] {
-         |    def decodeValue(in: $jsoniterPkgCore.JsonReader, default: $name): $name = {
-         |      List[() => Option[$name]](
+      s"""implicit lazy val $codecName: $jsoniterPkgCore.JsonValueCodec[$className] = new $jsoniterPkgCore.JsonValueCodec[$className] {
+         |    def decodeValue(in: $jsoniterPkgCore.JsonReader, default: $className): $className = {
+         |      List[() => Option[$className]](
          |${indent(8)(doDecode)})
-         |        .foldLeft(Option.empty[$name]) {
+         |        .foldLeft(Option.empty[$className]) {
          |          case (Some(v), _) => Some(v)
          |          case (None, next) => next()
          |        }.getOrElse(throw new RuntimeException("Unable to decode json to wrapped oneOf type $name"))
          |    }
-         |    def encodeValue(x: $name, out: $jsoniterPkgCore.JsonWriter): Unit = x match {
+         |    def encodeValue(x: $className, out: $jsoniterPkgCore.JsonWriter): Unit = x match {
          |${indent(6)(doEncode)}
          |    }
          |
-         |    def nullValue: $name = null.asInstanceOf[$name]
+         |    def nullValue: $className = null.asInstanceOf[$className]
          |  }""".stripMargin
     serde
   }

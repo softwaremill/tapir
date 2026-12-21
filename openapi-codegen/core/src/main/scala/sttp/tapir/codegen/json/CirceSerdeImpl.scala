@@ -24,7 +24,7 @@ import sttp.tapir.codegen.openapi.models.OpenapiSchemaType.{
 }
 import sttp.tapir.codegen.dedup.PackageReuseContext
 import sttp.tapir.codegen.util.JavaEscape
-import sttp.tapir.codegen.util.NameHelpers.{indent, uncapitalise}
+import sttp.tapir.codegen.util.NameHelpers.{addName, formatClassName, formatValName, indent}
 
 object CirceSerdeImpl {
 
@@ -43,19 +43,21 @@ object CirceSerdeImpl {
       packageReuse.dependencyMeta.allTransitiveJsonParamRefs.contains(name)
     ) {
       val inheritedImpl = s"${packageReuse.dependencyModelPath}JsonSerdes"
-      val uncapitalisedName = uncapitalise(name)
+      val uncapitalisedName = formatValName(name)
+      val className = formatClassName(name)
       val decoderName = s"${uncapitalisedName}JsonDecoder"
       val encoderName = s"${uncapitalisedName}JsonEncoder"
-      Some(s"""implicit lazy val $decoderName: io.circe.Decoder[$name] = $inheritedImpl.$decoderName
-              |implicit lazy val $encoderName: io.circe.Encoder[$name] = $inheritedImpl.$encoderName""")
+      Some(s"""implicit lazy val $decoderName: io.circe.Decoder[$className] = $inheritedImpl.$decoderName
+              |implicit lazy val $encoderName: io.circe.Encoder[$className] = $inheritedImpl.$encoderName""")
     } else None
     def genCirceReusedEnumSerde(name: String): String = {
-      val uncapitalisedName = uncapitalise(name)
+      val uncapitalisedName = formatValName(name)
+      val className = formatClassName(name)
       val decoderName = s"${uncapitalisedName}JsonDecoder"
       val encoderName = s"${uncapitalisedName}JsonEncoder"
-      val companion = s"${packageReuse.modelRoot(seperateFilesForModels)}.$name"
-      s"""implicit lazy val $decoderName: io.circe.Decoder[$name] = enumeratum.Circe.decoder($companion)
-         |implicit lazy val $encoderName: io.circe.Encoder[$name] = enumeratum.Circe.encoder($companion)"""
+      val companion = s"${packageReuse.modelRoot(seperateFilesForModels)}.$className"
+      s"""implicit lazy val $decoderName: io.circe.Decoder[$className] = enumeratum.Circe.decoder($companion)
+         |implicit lazy val $encoderName: io.circe.Encoder[$className] = enumeratum.Circe.encoder($companion)"""
     }
     val serdesDefn = (docSchemas ++ pathSchemas)
       .flatMap {
@@ -108,19 +110,21 @@ object CirceSerdeImpl {
   }
 
   private def genCirceObjectSerde(name: String, schema: OpenapiSchemaObject): String = {
+    val baseName = addName("", name)
     val subs = schema.properties.collect {
-      case (k, OpenapiAnnotatedSchema(`type`: OpenapiSchemaObject, _, _)) => genCirceObjectSerde(s"$name${k.capitalize}", `type`)
+      case (k, OpenapiAnnotatedSchema(`type`: OpenapiSchemaObject, _, _)) => genCirceObjectSerde(addName(baseName, k), `type`)
       case (k, OpenapiAnnotatedSchema(OpenapiSchemaArray(`type`: OpenapiSchemaObject, _, _, _), _, _)) =>
-        genCirceObjectSerde(s"$name${k.capitalize}Item", `type`)
+        genCirceObjectSerde(addName(addName(baseName, k), "item"), `type`)
       case (k, OpenapiAnnotatedSchema(OpenapiSchemaMap(`type`: OpenapiSchemaObject, _, _), _, _)) =>
-        genCirceObjectSerde(s"$name${k.capitalize}Item", `type`)
+        genCirceObjectSerde(addName(addName(baseName, k), "item"), `type`)
     } match {
       case s if s.isEmpty => ""
       case s              => s.mkString("", "\n", "\n")
     }
-    val uncapitalisedName = uncapitalise(name)
-    s"""${subs}implicit lazy val ${uncapitalisedName}JsonDecoder: io.circe.Decoder[$name] = io.circe.generic.semiauto.deriveDecoder[$name]
-       |implicit lazy val ${uncapitalisedName}JsonEncoder: io.circe.Encoder[$name] = io.circe.generic.semiauto.deriveEncoder[$name]""".stripMargin
+    val uncapitalisedName = formatValName(baseName)
+    val className = formatClassName(baseName)
+    s"""${subs}implicit lazy val ${uncapitalisedName}JsonDecoder: io.circe.Decoder[$className] = io.circe.generic.semiauto.deriveDecoder[$className]
+       |implicit lazy val ${uncapitalisedName}JsonEncoder: io.circe.Encoder[$className] = io.circe.generic.semiauto.deriveEncoder[$className]""".stripMargin
   }
   private def genCirceMapOrArraySerde(name: String, schema: OpenapiSchemaType): Option[(String, String)] = {
     schema match {
@@ -137,7 +141,8 @@ object CirceSerdeImpl {
       name: String,
       validateNonDiscriminatedOneOfs: Boolean
   ): String = {
-    val uncapitalisedName = uncapitalise(name)
+    val uncapitalisedName = formatValName(name)
+    val className = formatClassName(name)
 
     schema match {
       case OpenapiSchemaOneOf(_, Some(discriminator)) =>
@@ -152,19 +157,20 @@ object CirceSerdeImpl {
         }
         val encoders = subtypeNames
           .map { t =>
+            val subClassName = formatClassName(t)
             val jsonTypeName = JavaEscape.escapeString(schemaToJsonMapping(t))
-            s"""case x: $t => io.circe.Encoder[$t].apply(x).mapObject(_.add("${JavaEscape.escapeString(
+            s"""case x: $subClassName => io.circe.Encoder[$subClassName].apply(x).mapObject(_.add("${JavaEscape.escapeString(
                 discriminator.propertyName
               )}", io.circe.Json.fromString("$jsonTypeName")))"""
           }
           .mkString("\n")
         val decoders = subtypeNames
-          .map { t => s"""case "${JavaEscape.escapeString(schemaToJsonMapping(t))}" => c.as[$t]""" }
+          .map { t => s"""case "${JavaEscape.escapeString(schemaToJsonMapping(t))}" => c.as[${formatClassName(t)}]""" }
           .mkString("\n")
-        s"""implicit lazy val ${uncapitalisedName}JsonEncoder: io.circe.Encoder[$name] = io.circe.Encoder.instance {
+        s"""implicit lazy val ${uncapitalisedName}JsonEncoder: io.circe.Encoder[$className] = io.circe.Encoder.instance {
            |${indent(2)(encoders)}
            |}
-           |implicit lazy val ${uncapitalisedName}JsonDecoder: io.circe.Decoder[$name] = io.circe.Decoder { (c: io.circe.HCursor) =>
+           |implicit lazy val ${uncapitalisedName}JsonDecoder: io.circe.Decoder[$className] = io.circe.Decoder { (c: io.circe.HCursor) =>
            |  for {
            |    discriminator <- c.downField("${JavaEscape.escapeString(discriminator.propertyName)}").as[String]
            |    res <- discriminator match {
@@ -178,13 +184,19 @@ object CirceSerdeImpl {
           case other => throw new IllegalArgumentException(s"oneOf subtypes must be refs to explicit schema models, found $other for $name")
         }
         if (validateNonDiscriminatedOneOfs) checkForSoundness(name, allSchemas)(schema.types.map(_.asInstanceOf[OpenapiSchemaRef]))
-        val encoders = subtypeNames.map(t => s"case x: $t => io.circe.Encoder[$t].apply(x)").mkString("\n")
-        val decoders = subtypeNames.map(t => s"io.circe.Decoder[$t].asInstanceOf[io.circe.Decoder[$name]]").mkString(",\n")
-        s"""implicit lazy val ${uncapitalisedName}JsonEncoder: io.circe.Encoder[$name] = io.circe.Encoder.instance {
+        val encoders = subtypeNames
+          .map { t =>
+            val subClassName = formatClassName(t)
+            s"case x: $subClassName => io.circe.Encoder[$subClassName].apply(x)"
+          }
+          .mkString("\n")
+        val decoders =
+          subtypeNames.map(t => s"io.circe.Decoder[${formatClassName(t)}].asInstanceOf[io.circe.Decoder[$className]]").mkString(",\n")
+        s"""implicit lazy val ${uncapitalisedName}JsonEncoder: io.circe.Encoder[$className] = io.circe.Encoder.instance {
            |${indent(2)(encoders)}
            |}
-           |implicit lazy val ${uncapitalisedName}JsonDecoder: io.circe.Decoder[$name] =
-           |  List[io.circe.Decoder[$name]](
+           |implicit lazy val ${uncapitalisedName}JsonDecoder: io.circe.Decoder[$className] =
+           |  List[io.circe.Decoder[$className]](
            |${indent(4)(decoders)}
            |  ).reduceLeft(_ or _)""".stripMargin
     }
@@ -194,7 +206,8 @@ object CirceSerdeImpl {
       name: String,
       schema: OpenapiSchemaOneOf
   ): String = {
-    val uncapitalisedName = uncapitalise(name)
+    val uncapitalisedName = formatValName(name)
+    val className = formatClassName(name)
     val (refSchemas, otherSchemas) = schema.types.partition(_.isInstanceOf[OpenapiSchemaRef])
     val maybeBoolSchema = otherSchemas.collectFirst { case b: OpenapiSchemaBoolean => b }
     val maybeNumericSchema = otherSchemas.collectFirst { case n: OpenapiSchemaNumericType => n }
@@ -202,14 +215,14 @@ object CirceSerdeImpl {
     val stringSchemas = otherSchemas.collect { case a: OpenapiSchemaStringType => a }
 
     val childNameAndSerde = refSchemas.map { case ref: OpenapiSchemaRef =>
-      val typeName = ref.stripped
-      typeName -> s"${uncapitalise(typeName)}JsonDecoder"
+      val typeName = formatClassName(ref.stripped)
+      typeName -> s"${formatValName(ref.stripped)}JsonDecoder"
     }
     val doBoolDecode = maybeBoolSchema.map { _ =>
-      s"io.circe.Decoder[Boolean].map(${name}Boolean(_)).asInstanceOf[io.circe.Decoder[$name]]"
+      s"io.circe.Decoder[Boolean].map(${className}Boolean(_)).asInstanceOf[io.circe.Decoder[$className]]"
     }.toSeq
     val doNumericDecode = maybeNumericSchema.map { s =>
-      s"io.circe.Decoder[${s.scalaType}].map($name${s.scalaType}(_)).asInstanceOf[io.circe.Decoder[$name]]"
+      s"io.circe.Decoder[${s.scalaType}].map($className${s.scalaType}(_)).asInstanceOf[io.circe.Decoder[$className]]"
     }.toSeq
     val doStringDecodes =
       if (stringSchemas.isEmpty) None
@@ -217,11 +230,11 @@ object CirceSerdeImpl {
         val tries = stringSchemas.zipWithIndex
           .map { case (s, i) =>
             val (parseImpl, wrapper) = s match {
-              case _: OpenapiSchemaDate     => "java.time.LocalDate.parse(succ)" -> s"${name}Date"
-              case _: OpenapiSchemaDateTime => "java.time.Instant.parse(succ)" -> s"${name}DateTime"
-              case _: OpenapiSchemaDuration => "java.time.Duration.parse(succ)" -> s"${name}Duration"
-              case _: OpenapiSchemaUUID     => "java.util.UUID.fromString(succ)" -> s"${name}UUID"
-              case _                        => "succ" -> s"${name}String"
+              case _: OpenapiSchemaDate     => "java.time.LocalDate.parse(succ)" -> s"${className}Date"
+              case _: OpenapiSchemaDateTime => "java.time.Instant.parse(succ)" -> s"${className}DateTime"
+              case _: OpenapiSchemaDuration => "java.time.Duration.parse(succ)" -> s"${className}Duration"
+              case _: OpenapiSchemaUUID     => "java.util.UUID.fromString(succ)" -> s"${className}UUID"
+              case _                        => "succ" -> s"${className}String"
             }
             if (i == 0) s"scala.util.Try($parseImpl).map($wrapper(_))" else s".orElse(scala.util.Try($parseImpl).map($wrapper(_)))"
           }
@@ -230,32 +243,32 @@ object CirceSerdeImpl {
           s"""io.circe.Decoder[String].emap { succ =>
              |  $tries
              |    .toEither.left.map(_ => "unable to parse string to acceptable type")
-             |}.asInstanceOf[io.circe.Decoder[$name]]""".stripMargin
+             |}.asInstanceOf[io.circe.Decoder[$className]]""".stripMargin
         Some(decode)
       }
     val doRefDecodes = childNameAndSerde.map { case (typeName, decoderName) =>
-      s"io.circe.Decoder[$typeName].map($name${typeName.capitalize}(_)).asInstanceOf[io.circe.Decoder[$name]]"
+      s"io.circe.Decoder[$typeName].map($className$typeName(_)).asInstanceOf[io.circe.Decoder[$className]]"
     }
     val doAnyDecode = maybeAnySchema.map { _ =>
-      s"io.circe.Decoder[io.circe.Json].map(${name}Json(_)).asInstanceOf[io.circe.Decoder[$name]]"
+      s"io.circe.Decoder[io.circe.Json].map(${className}Json(_)).asInstanceOf[io.circe.Decoder[$className]]"
     }.toSeq
     val decoders = (doBoolDecode ++ doNumericDecode ++ doStringDecodes ++ doRefDecodes ++ doAnyDecode).mkString(",\n    ")
     val encoders =
-      (maybeBoolSchema.map { _ => s"case x: ${name}Boolean => io.circe.Encoder[Boolean].apply(x.v)" }.toSeq ++
-        maybeNumericSchema.map { s => s"case x: $name${s.scalaType} => io.circe.Encoder[${s.scalaType}].apply(x.v)" }.toSeq ++
-        maybeAnySchema.map { _ => s"case x: ${name}Json => io.circe.Encoder[io.circe.Json].apply(x.v)" }.toSeq ++
+      (maybeBoolSchema.map { _ => s"case x: ${className}Boolean => io.circe.Encoder[Boolean].apply(x.v)" }.toSeq ++
+        maybeNumericSchema.map { s => s"case x: $className${s.scalaType} => io.circe.Encoder[${s.scalaType}].apply(x.v)" }.toSeq ++
+        maybeAnySchema.map { _ => s"case x: ${className}Json => io.circe.Encoder[io.circe.Json].apply(x.v)" }.toSeq ++
         stringSchemas.map {
-          case s: OpenapiSchemaString => s"case x: ${name}String => io.circe.Encoder[String].apply(x.v)"
+          case s: OpenapiSchemaString => s"case x: ${className}String => io.circe.Encoder[String].apply(x.v)"
           case s                      =>
-            s"case x: ${name}${s.disambiguationSuffix} => io.circe.Encoder[String].apply(x.v.toString)"
+            s"case x: ${className}${s.disambiguationSuffix} => io.circe.Encoder[String].apply(x.v.toString)"
         } ++
-        childNameAndSerde.map { case (subName, _) => s"case x: $name${subName} => io.circe.Encoder[$subName].apply(x.v)" })
+        childNameAndSerde.map { case (subName, _) => s"case x: $className${subName} => io.circe.Encoder[$subName].apply(x.v)" })
         .mkString("\n    ")
-    s"""implicit lazy val ${uncapitalisedName}JsonEncoder: io.circe.Encoder[$name] = io.circe.Encoder.instance {
+    s"""implicit lazy val ${uncapitalisedName}JsonEncoder: io.circe.Encoder[$className] = io.circe.Encoder.instance {
        |    $encoders
        |  }
-       |  implicit lazy val ${uncapitalisedName}JsonDecoder: io.circe.Decoder[$name] =
-       |    List[io.circe.Decoder[$name]](
+       |  implicit lazy val ${uncapitalisedName}JsonDecoder: io.circe.Decoder[$className] =
+       |    List[io.circe.Decoder[$className]](
        |    $decoders
        |    ).reduceLeft(_ or _)""".stripMargin
   }

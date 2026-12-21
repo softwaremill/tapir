@@ -13,7 +13,7 @@ import sttp.tapir.codegen.openapi.models.OpenapiSchemaType.{
 }
 import sttp.tapir.codegen.openapi.models.OpenapiXml
 import sttp.tapir.codegen.util.JavaEscape
-import sttp.tapir.codegen.util.NameHelpers.indent
+import sttp.tapir.codegen.util.NameHelpers.{addName, formatClassName, indent}
 
 object XmlSerdeLib extends Enumeration {
   val CatsXml, NoSupport = Value
@@ -74,13 +74,15 @@ object XmlSerdeGenerator {
         xmlParamRefs
           .filterNot(PackageReuseContext.isReusedSchema(_, packageReuse))
           .map { ref =>
-            val decoderName = s"${ref}XmlDecoder"
-            val encoderName = s"${ref}XmlEncoder"
+            val className = formatClassName(ref)
+            val safeRefPrefix = addName("", ref)
+            val decoderName = s"${safeRefPrefix}XmlDecoder"
+            val encoderName = s"${safeRefPrefix}XmlEncoder"
             if (PackageReuseContext.isReusedSchema(ref, packageReuse)) {
               val inheritedImpl = s"${packageReuse.dependencyModelPath}XmlSerdes"
               s"""
-                 |implicit lazy val $decoderName: Decoder[$ref] = $inheritedImpl.$decoderName
-                 |implicit lazy val $encoderName: Encoder[$ref] = $inheritedImpl.$encoderName""".stripMargin
+                 |implicit lazy val $decoderName: Decoder[$className] = $inheritedImpl.$decoderName
+                 |implicit lazy val $encoderName: Encoder[$className] = $inheritedImpl.$encoderName""".stripMargin
             } else {
               val mappedArraysOfSimpleSchemas: Seq[ScopedAuxCodecParams] =
                 doc.components.toSeq
@@ -94,7 +96,7 @@ object XmlSerdeGenerator {
                         val d = if (!r || t.nullable) s"Option[$tpe]" else tpe
                         ScopedAuxCodecParams(n, d, tpe, EnumType, None)
                       case (ref, (n, OpenapiAnnotatedSchema(t: OpenapiSchemaEnum, _, _)), r) =>
-                        val tpe = s"${ref.capitalize}${n.capitalize}"
+                        val tpe = formatClassName(addName(addName("", ref), n))
                         val d = if (!r || t.nullable) s"Option[$tpe]" else tpe
                         ScopedAuxCodecParams(n, d, tpe, EnumType, None)
                       case (_, (n, OpenapiAnnotatedSchema(OpenapiSchemaArray(t: OpenapiSchemaSimpleType, _, maybeXml, _), _, _)), _) =>
@@ -116,14 +118,17 @@ object XmlSerdeGenerator {
                   case ScopedAuxCodecParams(n, t, _, ArrayType, c: Option[OpenapiXml.XmlArrayConfiguration @unchecked]) =>
                     val name = c.flatMap(_.name).getOrElse(n)
                     val w = c.exists(_.isWrapped)
-                    s"""implicit val $ref${n.capitalize}SeqDecoder: Decoder[Seq[$t]] = seqDecoder[$t]("${JavaEscape
+                    s"""implicit val $safeRefPrefix${addName("", n)}SeqDecoder: Decoder[Seq[$t]] = seqDecoder[$t]("${JavaEscape
                         .escapeString(name)}", isWrapped = $w)"""
                   case ScopedAuxCodecParams(n, t, _, OtherType, _) =>
-                    s"""// implicit val $ref${n.capitalize}Decoder: Decoder[$t] = deriveConfiguredDecoder[$t]"""
+                    s"""// implicit val $safeRefPrefix${addName("", n)}Decoder: Decoder[$t] = deriveConfiguredDecoder[$t]"""
                   case ScopedAuxCodecParams(n, t, tpe, EnumType, _) if t == tpe =>
-                    s"""implicit val $ref${n.capitalize}Decoder: Decoder[$t] = enumDecoder(${decoderFor(s"$ref${n.capitalize}")})"""
+                    s"""implicit val $safeRefPrefix${addName("", n)}Decoder: Decoder[$t] = enumDecoder(${decoderFor(tpe)})"""
                   case ScopedAuxCodecParams(n, t, tpe, EnumType, _) =>
-                    s"""implicit val $ref${n.capitalize}OptionDecoder: Decoder[$t] = optionDecoder[$tpe](enumDecoder[$tpe](${decoderFor(
+                    s"""implicit val $safeRefPrefix${addName(
+                        "",
+                        n
+                      )}OptionDecoder: Decoder[$t] = optionDecoder[$tpe](enumDecoder[$tpe](${decoderFor(
                         tpe
                       )}))""".stripMargin
                 } match {
@@ -136,37 +141,42 @@ object XmlSerdeGenerator {
                     // TODO: Parameterisation here must come from openapi
                     val in = c.flatMap(_.itemName).getOrElse(n)
                     val w = c.exists(_.isWrapped)
-                    s"""implicit val $ref${n.capitalize}SeqEncoder: Encoder[Seq[$t]] =
+                    s"""implicit val $safeRefPrefix${addName("", n)}SeqEncoder: Encoder[Seq[$t]] =
                        |  seqEncoder[$t]("${JavaEscape.escapeString(
                         c.flatMap(_.name).getOrElse(n)
                       )}", isWrapped = $w, itemName = "${JavaEscape
                         .escapeString(in)}")""".stripMargin
                   case ScopedAuxCodecParams(n, t, _, OtherType, _) =>
-                    s"""implicit val $ref${n.capitalize}Encoder: Encoder[$t] = deriveConfiguredEncoder[$t]""".stripMargin
+                    s"""implicit val $safeRefPrefix${addName("", n)}Encoder: Encoder[$t] = deriveConfiguredEncoder[$t]""".stripMargin
                   case ScopedAuxCodecParams(n, t, tpe, EnumType, _) if t == tpe =>
-                    s"""implicit val $ref${n.capitalize}Encoder: Encoder[$tpe] = enumEncoder[$tpe]("${JavaEscape
+                    s"""implicit val $safeRefPrefix${addName("", n)}Encoder: Encoder[$tpe] = enumEncoder[$tpe]("${JavaEscape
                         .escapeString(n)}")""".stripMargin
                   case ScopedAuxCodecParams(n, t, tpe, EnumType, _) =>
-                    s"""implicit val $ref${n.capitalize}Encoder: Encoder[$tpe] = enumEncoder[$tpe]("${JavaEscape.escapeString(n)}")
-                       |implicit val $ref${n.capitalize}OptionEncoder: Encoder[$t] = optionEncoder[$tpe]($ref${n.capitalize}Encoder)""".stripMargin
+                    s"""implicit val $safeRefPrefix${addName("", n)}Encoder: Encoder[$tpe] = enumEncoder[$tpe]("${JavaEscape.escapeString(
+                        n
+                      )}")
+                       |implicit val $safeRefPrefix${addName(
+                        "",
+                        n
+                      )}OptionEncoder: Encoder[$t] = optionEncoder[$tpe]($safeRefPrefix${addName("", n)}Encoder)""".stripMargin
                 } match {
                 case s if s.isEmpty => None
                 case s              => Some(s.mkString("\n"))
               }
               val decoderDefn = maybeElemSeqDecoders match {
-                case None    => s"deriveConfiguredDecoder[$ref]"
+                case None    => s"deriveConfiguredDecoder[$className]"
                 case Some(e) =>
                   s"""{
                      |${indent(2)(e)}
-                     |  deriveConfiguredDecoder[$ref]
+                     |  deriveConfiguredDecoder[$className]
                      |}""".stripMargin
               }
               val encoderDefn = maybeElemSeqEncoders match {
-                case None    => s"deriveConfiguredEncoder[$ref]"
+                case None    => s"deriveConfiguredEncoder[$className]"
                 case Some(e) =>
                   s"""{
                      |${indent(2)(e)}
-                     |  deriveConfiguredEncoder[$ref]
+                     |  deriveConfiguredEncoder[$className]
                      |}""".stripMargin
               }
               // TODO: Should be able to rename non-array fields too
@@ -184,15 +194,15 @@ object XmlSerdeGenerator {
                          |  (XmlElemType.Child, { case "$ef" => "$et"; case "$et" => "$ef"; case x => x})""".stripMargin
                     }
                     .mkString("\n")
-                  s"""XmlTypeInterpreter.fullOf[$ref]{
+                  s"""XmlTypeInterpreter.fullOf[$className]{
                      |${indent(4)(cases)}
                      |    case (_, _) => (XmlElemType.Child, identity)
                      |  }""".stripMargin
-                } else s"""XmlTypeInterpreter.auto[$ref]((_, _) => false, (_, _) => false)""".stripMargin
+                } else s"""XmlTypeInterpreter.auto[$className]((_, _) => false, (_, _) => false)""".stripMargin
               s"""
-                 |implicit lazy val ${ref}XmlTypeInterpreter: XmlTypeInterpreter[$ref] = $interpreter
-                 |implicit lazy val $decoderName: Decoder[$ref] = $decoderDefn
-                 |implicit lazy val $encoderName: Encoder[$ref] = $encoderDefn""".stripMargin
+                 |implicit lazy val ${safeRefPrefix}XmlTypeInterpreter: XmlTypeInterpreter[$className] = $interpreter
+                 |implicit lazy val $decoderName: Decoder[$className] = $decoderDefn
+                 |implicit lazy val $encoderName: Encoder[$className] = $encoderDefn""".stripMargin
             }
           }
           .toSeq

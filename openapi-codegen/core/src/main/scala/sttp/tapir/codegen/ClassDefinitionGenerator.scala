@@ -115,7 +115,7 @@ class ClassDefinitionGenerator {
           case t: OpenapiSchemaNumericType                   => s"case class $tt${t.scalaType}(v: ${t.scalaType}) extends $tt"
           case _: OpenapiSchemaStringType                    => s"case class ${tt}String(v: String) extends $tt"
           case _: OpenapiSchemaAny                           => s"case class ${tt}Json(v: io.circe.Json) extends $tt"
-          case r: OpenapiSchemaRef                           => s"case class $tt${formatClassName(r.stripped)}(v: ${formatClassName(r.stripped)}) extends $tt"
+          case r: OpenapiSchemaRef => s"case class $tt${formatClassName(r.stripped)}(v: ${formatClassName(r.stripped)}) extends $tt"
         }
         .mkString("\n")
       s"""
@@ -309,8 +309,11 @@ class ClassDefinitionGenerator {
       adtGroups.toSeq.foreach { case (fileName, parentTraits) =>
         val isReused = isTypeAlias(fileName)
         val traits =
-          if (isReused) parentTraits.map(p => s"type $p = ${packageReuse.modelRoot(seperateFilesForModels)}.$p").mkString("\n")
-          else parentTraits.map(p => s"sealed trait $p").mkString("\n")
+          if (isReused)
+            parentTraits
+              .map(p => s"type ${formatClassName(p)} = ${packageReuse.modelRoot(seperateFilesForModels)}.${formatClassName(p)}")
+              .mkString("\n")
+          else parentTraits.map(p => s"sealed trait ${formatClassName(p)}").mkString("\n")
         val children = childToAdtFile.filter(_._2 == fileName).keys.toSeq.sorted
         val childContent = children
           .flatMap { child =>
@@ -391,7 +394,7 @@ class ClassDefinitionGenerator {
       case simpleType: OpenapiSchemaSimpleType => mapSchemaSimpleTypeToType(simpleType)._1
       case otherType => throw new NotImplementedError(s"Only simple value types and refs are implemented for named maps (found $otherType)")
     }
-    Seq(s"""type $name = Map[String, $valueSchemaName]""")
+    Seq(s"""type ${formatClassName(name)} = Map[String, $valueSchemaName]""")
   }
 
   private[codegen] def generateArray(
@@ -404,15 +407,15 @@ class ClassDefinitionGenerator {
       case otherType                           =>
         throw new NotImplementedError(s"Only simple value types and refs are implemented for named arrays (found $otherType)")
     }
-    if (rs.uniqueItems.contains(true)) Seq(s"""type $name = Set[$valueSchemaName]""")
-    else Seq(s"""type $name = List[$valueSchemaName]""")
+    if (rs.uniqueItems.contains(true)) Seq(s"""type ${formatClassName(name)} = Set[$valueSchemaName]""")
+    else Seq(s"""type ${formatClassName(name)} = List[$valueSchemaName]""")
   }
 
   private[codegen] def generateAlias(name: String, valueSchema: OpenapiSchemaSimpleType): Seq[String] = valueSchema match {
-    case r: OpenapiSchemaRef        => Seq(s"""type $name = ${r.stripped}""")
+    case r: OpenapiSchemaRef        => Seq(s"""type ${formatClassName(name)} = ${formatClassName(r.stripped)}""")
     case r: OpenapiSchemaSimpleType =>
       val simpleType = mapSchemaSimpleTypeToType(r)._1
-      Seq(s"""type $name = $simpleType""")
+      Seq(s"""type ${formatClassName(name)} = $simpleType""")
   }
 
   private[codegen] def generateClass(
@@ -494,12 +497,13 @@ class ClassDefinitionGenerator {
         .unzip
 
       val enumDefn = maybeEnums.flatten.toList
+      val emittedClassName = formatClassName(className)
       val modelDefn =
         if (isReused) {
-          val alias = s"$className = ${packageReuse.modelRoot(seperateFilesForModels)}.$className"
+          val alias = s"$emittedClassName = ${packageReuse.modelRoot(seperateFilesForModels)}.$emittedClassName"
           s"type $alias\nval $alias"
         } else
-          s"""|case class $className (
+          s"""|case class $emittedClassName (
               |${indent(2)(properties.mkString(",\n"))}
               |)$parents$discriminatorDefBody""".stripMargin
       modelDefn :: innerClasses ::: enumDefn ::: acc
@@ -528,7 +532,7 @@ class ClassDefinitionGenerator {
           mapSchemaSimpleTypeToType(simpleType, multipartForm = !isJson) -> None
 
         case objectType: OpenapiSchemaObject =>
-          (addName(parentName, key) -> objectType.nullable, None)
+          (formatClassName(addName(parentName, key)) -> objectType.nullable, None)
 
         case mapType: OpenapiSchemaMap =>
           val (innerType, maybeEnum) =
@@ -559,6 +563,7 @@ class ClassDefinitionGenerator {
 
         case e: OpenapiSchemaEnum =>
           val enumName = addName(parentName.capitalize, key)
+          val emittedEnumName = formatClassName(enumName)
           val enumDefn = EnumGenerator.generateEnum(
             enumName,
             e,
@@ -568,7 +573,7 @@ class ClassDefinitionGenerator {
             if (isJson) Set(enumName) else Set.empty,
             false
           )
-          (enumName -> e.nullable, Some(InlineEnumDefn(enumName, enumDefn.mkString("\n"))))
+          (emittedEnumName -> e.nullable, Some(InlineEnumDefn(emittedEnumName, enumDefn.mkString("\n"))))
 
         case _ =>
           throw new NotImplementedError(s"We can't serialize some of the properties yet! $parentName $key $schemaType")
