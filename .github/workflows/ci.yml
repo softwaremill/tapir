@@ -14,7 +14,7 @@ env:
   # .sbtopts specifies 8g, which is needed to import into IntelliJ, but on GH that exceeds the maximum available memory
   SBT_OPTS: -Xms4g -Xmx4g
 jobs:
-  # downloads new dependencies once for all jobs, see .github/actions/deps-cache
+  # downloads new dependencies once for all jobs, see https://github.com/softwaremill/github-actions-workflows#dependencies-cache
   prefetch-deps:
     # the same condition as for the ci job
     if: |
@@ -33,7 +33,7 @@ jobs:
         distribution: 'temurin'
         java-version: 21
     - name: Restore dependencies cache
-      uses: ./.github/actions/deps-cache
+      uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
       with:
         add-prefetched: false
     - name: Download dependencies
@@ -46,7 +46,7 @@ jobs:
         ALSO_LOOM: 1
       run: sbt -v "update ; shutdown"
     - name: Upload dependencies cache delta
-      uses: ./.github/actions/deps-cache
+      uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
       with:
         mode: upload-delta
         name: prefetch
@@ -87,7 +87,7 @@ jobs:
         distribution: 'temurin'
         java-version: ${{ matrix.java }}
     - name: Restore dependencies cache
-      uses: ./.github/actions/deps-cache
+      uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
     - name: Install sam cli
       if: matrix.java == '17'
       run: |
@@ -195,7 +195,7 @@ jobs:
         path: '**/test-reports/TEST*.xml'
     - name: Upload dependencies cache delta
       if: ${{ !cancelled() }}
-      uses: ./.github/actions/deps-cache
+      uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
       with:
         mode: upload-delta
         name: ci-${{ matrix.scala-version }}-${{ matrix.target-platform }}-${{ matrix.java }}
@@ -208,7 +208,7 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # identify binary incompatibilities (check build.sbt for details)
-  # not using softwaremill/github-actions-workflows/.github/workflows/mima.yml, as it saves its own dependencies cache
+  # not using softwaremill/github-actions-workflows/.github/workflows/mima-deps-cache.yml, to get thread dumps on hangs
   mima:
     needs: [prefetch-deps]
     if: |
@@ -229,7 +229,7 @@ jobs:
         distribution: 'temurin'
         java-version: 21
     - name: Restore dependencies cache
-      uses: ./.github/actions/deps-cache
+      uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
     - name: Check MiMa
       # sometimes the sbt server doesn't start within sbtn's 300s timeout ("failed to connect to server")
       run: .github/scripts/run-with-thread-dumps.sh mima-output.log 120 sbt -v mimaReportBinaryIssues
@@ -242,7 +242,7 @@ jobs:
         if-no-files-found: ignore
     - name: Upload dependencies cache delta
       if: ${{ !cancelled() }}
-      uses: ./.github/actions/deps-cache
+      uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
       with:
         mode: upload-delta
         name: mima
@@ -270,7 +270,7 @@ jobs:
         distribution: 'temurin'
         java-version: ${{ matrix.java }}
     - name: Restore dependencies cache
-      uses: ./.github/actions/deps-cache
+      uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
     - name: Test the sbt 1 and sbt 2 plugins
       # sometimes the sbt server doesn't start within sbtn's 300s timeout ("failed to connect to server")
       run: |
@@ -285,7 +285,7 @@ jobs:
         if-no-files-found: ignore
     - name: Upload dependencies cache delta
       if: ${{ !cancelled() }}
-      uses: ./.github/actions/deps-cache
+      uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
       with:
         mode: upload-delta
         name: codegen-${{ matrix.java }}
@@ -302,29 +302,22 @@ jobs:
       uses: actions/checkout@v7
     - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
     - name: Restore dependencies cache
-      uses: ./.github/actions/deps-cache
+      uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
     - uses: scalacenter/sbt-dependency-submission@d84eef4c09e633bcf5f113bcad7fd5e9af1baee9 # v3, specifically v3.1.1
       with:
         # the default from when this was a separate workflow, so that new snapshots replace the earlier ones
         correlator: Update Dependency Graph_update-graph___scalacenter_sbt-dependency-submission
     - name: Upload dependencies cache delta
       if: ${{ !cancelled() }}
-      uses: ./.github/actions/deps-cache
+      uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
       with:
         mode: upload-delta
         name: dependency-graph
 
   save-deps-cache:
     needs: [ci, mima, codegen-sbt-plugin, dependency-graph]
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-    runs-on: ubuntu-24.04
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-    - name: Save dependencies cache
-      uses: ./.github/actions/deps-cache
-      with:
-        mode: save
+    if: ${{ !cancelled() }}
+    uses: softwaremill/github-actions-workflows/.github/workflows/save-deps-cache.yml@main
 
   publish:
     name: Publish release
@@ -344,7 +337,7 @@ jobs:
           distribution: 'temurin'
           java-version: ${{ matrix.java }}
       - name: Restore dependencies cache
-        uses: ./.github/actions/deps-cache
+        uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
       - name: Install libidn2-dev libcurl3-dev
         if: matrix.java == '17'
         run: |
