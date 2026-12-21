@@ -36,7 +36,7 @@ object Versions {
   val refined = "0.11.4"
   val iron = "3.4.1"
   val enumeratum = "1.9.9"
-  val zio = "2.1.27"
+  val zio = "2.1.28"
   val zioHttp = "3.12.0"
   val zioInteropCats = "23.1.0.15"
   val zioInteropReactiveStreams = "2.0.2"
