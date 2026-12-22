@@ -240,6 +240,7 @@ lazy val rawAllAggregates = core.projectRefs ++
   nettyServerCats.projectRefs ++
   nettyServerZio.projectRefs ++
   nimaServer.projectRefs ++
+  nativeIoServer.projectRefs ++
   zioHttpServer.projectRefs ++
   awsLambdaCore.projectRefs ++
   awsLambdaCatsEffect.projectRefs ++
@@ -269,7 +270,9 @@ lazy val rawAllAggregates = core.projectRefs ++
 
 // projects requiring JDK 21; perfTestsE2e is included as it depends on nimaServer
 lazy val loomProjects: Seq[String] =
-  Seq(nettyServerSync, nimaServer, perfTestsE2e, examples, documentation).flatMap(_.projectRefs).flatMap(projectId)
+  Seq(nettyServerSync, nimaServer, perfTestsE2e, examples, documentation).flatMap(_.projectRefs).flatMap(projectId) ++
+    // the JVM variant only: Native modules are built in the JDK 17 job (STTP_NATIVE), which skips loom projects
+    Seq(nativeIoServer.jvm(scala3).id)
 
 def projectId(projectRef: ProjectReference): Option[String] =
   projectRef match {
@@ -1643,6 +1646,26 @@ lazy val nimaServer: ProjectMatrix = (projectMatrix in file("server/nima-server"
   )
   .dependsOn(serverCore, serverTests % Test)
 
+lazy val nativeIoServer: ProjectMatrix = (projectMatrix in file("server/native-io-server"))
+  .settings(
+    name := "tapir-native-io-server",
+    libraryDependencies ++= Seq(
+      "net.reactivecore" %% "native-io-http-server" % Versions.nativeIo,
+      "net.reactivecore" %% "native-io-http-ws" % Versions.nativeIo,
+      "com.softwaremill.ox" %% "core" % Versions.ox,
+      "net.reactivecore" %% "native-io-sttp-client" % Versions.nativeIo % Test,
+      scalaTest.value % Test
+    )
+  )
+  .jvmPlatform(
+    scalaVersions = List(scala3),
+    settings = commonJvmSettings ++ Seq(javaOutputVersion := "21") // virtual threads
+  )
+  .nativePlatform(scalaVersions = List(scala3), settings = commonNativeSettings)
+  .dependsOn(serverCore)
+
+lazy val nativeIoServer3 = nativeIoServer.jvm(scala3).dependsOn(serverTests.jvm(scala3) % Test)
+
 lazy val vertxServer: ProjectMatrix = (projectMatrix in file("server/vertx-server"))
   .settings(
     name := "tapir-vertx-server",
@@ -2380,6 +2403,7 @@ lazy val documentation: ProjectMatrix = (projectMatrix in file("generated-doc"))
     nettyServer,
     nettyServerCats,
     nettyServerSync,
+    nativeIoServer,
     openapiDocs,
     openapiVerifier,
     opentelemetryMetrics,
