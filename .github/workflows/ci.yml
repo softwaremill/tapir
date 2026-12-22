@@ -22,40 +22,15 @@ jobs:
       github.event.pull_request.head.repo.full_name != github.repository ||
       github.event.pull_request.user.login == 'softwaremill-ci' ||
       github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: ubuntu-24.04
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-    - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
-      with:
-        # with sbt 2's disk cache, `update` can be a cache hit, which doesn't download the dependencies
-        disk-cache: false
-    - name: Set up JDK
-      uses: actions/setup-java@v6.3.0
-      with:
-        distribution: 'temurin'
-        java-version: 21
-    - name: Restore dependencies cache
-      uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
-      with:
-        add-prefetched: false
-    - name: Prefetch compiler bridges
-      uses: softwaremill/github-actions-workflows/.github/actions/prefetch-compiler-bridges@main
-    - name: Download dependencies
-      # if the download fails (e.g. Maven Central's rate limiting), the other jobs download what's missing on their own
-      continue-on-error: true
-      timeout-minutes: 20
-      env:
-        # include all projects
-        STTP_NATIVE: 1
-        ALSO_LOOM: 1
-      run: sbt -v "update ; shutdown"
-    - name: Upload dependencies cache delta
-      uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
-      with:
-        mode: upload-delta
-        name: prefetch
-        all-branches: true
+    uses: softwaremill/github-actions-workflows/.github/workflows/prefetch-deps.yml@prefetch-env
+    with:
+      java-version: '21'
+      # include all projects
+      sttp-native: 1
+      # SBT_OPTS from the top-level env isn't passed to reusable workflows
+      env: |
+        ALSO_LOOM=1
+        SBT_OPTS=-Xms4g -Xmx4g
 
   ci:
     # run on 1) push (except bot branches, see `on.push`), 2) external PRs, 3) steward & dependabot PRs
