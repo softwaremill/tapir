@@ -26,9 +26,9 @@ object TapirGeneratedEndpointsJsonSerdes {
   }
 
   implicit lazy val anEnumJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[AnEnum] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLikeWithoutDiscriminator
-  
+
   implicit lazy val inlineApiKeyCredentialsTypeJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[InlineApiKeyCredentialsType] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLikeWithoutDiscriminator
-  
+
   implicit lazy val inlineBasicAuthCredentialsTypeJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[InlineBasicAuthCredentialsType] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLikeWithoutDiscriminator
 
   implicit lazy val listTypeJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[ListType] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike
@@ -147,15 +147,15 @@ object TapirGeneratedEndpointsJsonSerdes {
       def nullValue: FooOrStringOrInt = null.asInstanceOf[FooOrStringOrInt]
     }
   implicit lazy val hasASetJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[HasASet] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike
-  implicit lazy val postInlineDeclarationsRequestCredentialsJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[PostInlineDeclarationsRequestCredentials] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike("type", {  
+  implicit lazy val postInlineDeclarationsRequestCredentialsJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[PostInlineDeclarationsRequestCredentials] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike("type", {
     case "InlineApiKeyCredentials" => "apiKey"
     case "InlineBasicAuthCredentials" => "basicAuth"})
-  
+
   implicit lazy val postInlineDeclarationsRequestJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[PostInlineDeclarationsRequest] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike
-  implicit lazy val postInlineDeclarationsResponseCredentialsJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[PostInlineDeclarationsResponseCredentials] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike("type", {  
+  implicit lazy val postInlineDeclarationsResponseCredentialsJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[PostInlineDeclarationsResponseCredentials] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike("type", {
     case "InlineApiKeyCredentials" => "apiKey"
     case "InlineBasicAuthCredentials" => "basicAuth"})
-  
+
   implicit lazy val postInlineDeclarationsResponseJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[PostInlineDeclarationsResponse] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike
   implicit lazy val postInlineSimpleObjectRequestJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[PostInlineSimpleObjectRequest] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike
   implicit lazy val postInlineSimpleObjectResponseJsonCodec: com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[PostInlineSimpleObjectResponse] = com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker.makeOpenapiLike

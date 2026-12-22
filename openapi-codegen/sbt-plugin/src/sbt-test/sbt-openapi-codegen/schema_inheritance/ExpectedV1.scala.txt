@@ -8,7 +8,7 @@ object TapirGeneratedEndpoints {
   import sttp.tapir.generic.auto._
   import sttp.tapir.json.circe._
   import io.circe.generic.semiauto._
-  
+
   import sttp.tapir.generated.v1.TapirGeneratedEndpointsJsonSerdes._
   import TapirGeneratedEndpointsSchemas._
 
@@ -72,8 +72,8 @@ object TapirGeneratedEndpoints {
       .in(("orders"))
       .in(jsonBody[Order])
       .out(jsonBody[Order].description("OK"))
-  
-  
+
+
   lazy val generatedEndpoints = List(createOrder)
 
 }

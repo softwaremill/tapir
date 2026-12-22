@@ -24,9 +24,9 @@ object TapirGeneratedEndpoints {
     override val mediaType: sttp.model.MediaType = sttp.model.MediaType.unsafeApply(mainType = "text", subType = "csv")
   }
 
-  
 
-  
+
+
   case class CommaSeparatedValues[T](values: List[T])
   case class ExplodedValues[T](values: List[T])
   trait ExtraParamSupport[T] {
@@ -103,13 +103,13 @@ object TapirGeneratedEndpoints {
     implicit val enumCodecSupportAnEnum: ExtraParamSupport[AnEnum] =
       extraCodecSupport[AnEnum]("AnEnum", AnEnum)
   }
-  
+
   sealed trait InlineApiKeyCredentialsType extends enumeratum.EnumEntry
   object InlineApiKeyCredentialsType extends enumeratum.Enum[InlineApiKeyCredentialsType] {
     val values = findValues
     case object apiKey extends InlineApiKeyCredentialsType
   }
-  
+
   sealed trait InlineBasicAuthCredentialsType extends enumeratum.EnumEntry
   object InlineBasicAuthCredentialsType extends enumeratum.Enum[InlineBasicAuthCredentialsType] {
     val values = findValues
@@ -123,7 +123,7 @@ object TapirGeneratedEndpoints {
     case object pending extends PetStatus
     case object sold extends PetStatus
   }
-  
+
   sealed trait SubtypeWithoutD3E2 extends enumeratum.EnumEntry
   object SubtypeWithoutD3E2 extends enumeratum.Enum[SubtypeWithoutD3E2] {
     val values = findValues
@@ -270,12 +270,12 @@ object TapirGeneratedEndpoints {
   sealed trait DeleteInlineSimpleObjectResponseCode extends StatusCodeDisambig
   sealed trait DeleteInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
 
-  
+
   sealed trait PostCustomContentNegotiationBodyIn extends Product with java.io.Serializable
   case class PostCustomContentNegotiationBody0In(value: sttp.capabilities.pekko.PekkoStreams.BinaryStream) extends PostCustomContentNegotiationBodyIn
   case class PostCustomContentNegotiationBody1In(value: sttp.capabilities.pekko.PekkoStreams.BinaryStream) extends PostCustomContentNegotiationBodyIn
 
-  
+
   sealed trait PostCustomContentNegotiationBodyOut extends Product with java.io.Serializable {
     def `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => throw new RuntimeException("Body for content type application/vnd.openxmlformats-officedocument.spreadsheetml.sheet not provided")
     def `text/csv`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => throw new RuntimeException("Body for content type text/csv not provided")
@@ -291,7 +291,7 @@ object TapirGeneratedEndpoints {
     override def `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`: () => sttp.capabilities.pekko.PekkoStreams.BinaryStream = () => value
   }
 
-  
+
   sealed trait PostCustomContentNegotiationBodyErr extends Product with java.io.Serializable {
     def `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`: () => Array[Byte] = () => throw new RuntimeException("Body for content type application/vnd.openxmlformats-officedocument.spreadsheetml.sheet not provided")
     def `text/csv`: () => String = () => throw new RuntimeException("Body for content type text/csv not provided")
@@ -396,7 +396,7 @@ object TapirGeneratedEndpoints {
       .in(("xml" / "endpoint"))
       .in(xmlBody[Pet])
       .out(xmlBody[Pet].description("An object"))
-  
+
   type PostInlineDeclarationsEndpoint = Endpoint[Unit, PostInlineDeclarationsRequest, Unit, PostInlineDeclarationsResponse, Any]
   lazy val postInlineDeclarations: PostInlineDeclarationsEndpoint =
     endpoint
@@ -508,11 +508,11 @@ object TapirGeneratedEndpoints {
       .in(("wrapped-one-of"))
       .in(jsonBody[Option[Aardvark]])
       .out(jsonBody[Aardvark].description("OK"))
-  
-  
+
+
   lazy val generatedEndpoints = List(putAdtTest, postAdtTest, getDynamicContentTypeTest, getOneofOptionTest, getRedirectTest, putRedirectTest, deleteRedirectTest, postGenericJson, postXmlEndpoint, postInlineDeclarations, putInlineSimpleObject, postInlineSimpleObject, deleteInlineSimpleObject, patchInlineSimpleObject, postCustomContentNegotiation, putCustomContentTypes, postCustomContentTypes, postUniqueItems, putWrappedOneOf, postWrappedOneOf)
 
-  
+
   object Servers {
     import sttp.model.Uri.UriContext
 
