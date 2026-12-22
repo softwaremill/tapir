@@ -127,7 +127,7 @@ jobs:
       run: .github/scripts/run-with-thread-dumps.sh scala-cli-output.log 120 sbt -v examples/verifyExamplesCompileUsingScalaCli
     - name: Test
       if: matrix.target-platform != 'JS'
-      uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v3, specifically v4.0.0
+      uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4, specifically v4.0.0
       with:
         # this step runs every server-backend suite; on a slower runner the total wall-clock approaches 10 min and 
         # flakily trips the timeout, with both attempts then timing out, so allow more room
@@ -181,7 +181,7 @@ jobs:
         name: ci-${{ matrix.scala-version }}-${{ matrix.target-platform }}-${{ matrix.java }}
     - name: Prepare release notes
       if: github.ref == 'refs/heads/master' # this should not run on PR builds
-      uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v6, specifically v8.0.0
+      uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8, specifically v8.0.0
       with:
         config-name: release-drafter.yml
       env:
@@ -283,7 +283,7 @@ jobs:
     - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
     - name: Restore dependencies cache
       uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
-    - uses: scalacenter/sbt-dependency-submission@d84eef4c09e633bcf5f113bcad7fd5e9af1baee9 # v3, specifically v3.1.1
+    - uses: scalacenter/sbt-dependency-submission@d84eef4c09e633bcf5f113bcad7fd5e9af1baee9 # v3, specifically v3.2.3
       with:
         # the default from when this was a separate workflow, so that new snapshots replace the earlier ones
         correlator: Update Dependency Graph_update-graph___scalacenter_sbt-dependency-submission
@@ -347,7 +347,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Publish release notes
-        uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v6, specifically v8.0.0
+        uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8, specifically v8.0.0
         with:
           config-name: release-drafter.yml
           publish: true
