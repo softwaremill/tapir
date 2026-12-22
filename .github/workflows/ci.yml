@@ -16,7 +16,9 @@ env:
 jobs:
   # downloads new dependencies once for all jobs, see https://github.com/softwaremill/github-actions-workflows#dependencies-cache
   prefetch-deps:
-    # the same condition as for the ci job
+    # run on 1) push (except bot branches, see `on.push`), 2) external PRs, 3) steward & dependabot PRs
+    # do not run on internal, non-bot PRs since those will be run by push to branch
+    # the jobs which need prefetch-deps are skipped together with it
     if: |
       github.event_name == 'push' || 
       github.event.pull_request.head.repo.full_name != github.repository ||
@@ -33,14 +35,7 @@ jobs:
         SBT_OPTS=-Xms4g -Xmx4g
 
   ci:
-    # run on 1) push (except bot branches, see `on.push`), 2) external PRs, 3) steward & dependabot PRs
-    # do not run on internal, non-bot PRs since those will be run by push to branch
     needs: [prefetch-deps]
-    if: |
-      github.event_name == 'push' || 
-      github.event.pull_request.head.repo.full_name != github.repository ||
-      github.event.pull_request.user.login == 'softwaremill-ci' ||
-      github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -191,11 +186,6 @@ jobs:
   # not using softwaremill/github-actions-workflows/.github/workflows/mima-deps-cache.yml, to get thread dumps on hangs
   mima:
     needs: [prefetch-deps]
-    if: |
-      github.event_name == 'push' ||
-      github.event.pull_request.head.repo.full_name != github.repository ||
-      github.event.pull_request.user.login == 'softwaremill-ci' ||
-      github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
     steps:
     - name: Checkout
@@ -230,11 +220,6 @@ jobs:
   codegen-sbt-plugin:
     name: OpenAPI codegen sbt plugin
     needs: [prefetch-deps]
-    if: |
-      github.event_name == 'push' || 
-      github.event.pull_request.head.repo.full_name != github.repository ||
-      github.event.pull_request.user.login == 'softwaremill-ci' ||
-      github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -281,6 +266,11 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v7
     - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1, specifically v1.6.1
+    - name: Set up JDK
+      uses: actions/setup-java@v6.3.0
+      with:
+        distribution: 'temurin'
+        java-version: 21
     - name: Restore dependencies cache
       uses: softwaremill/github-actions-workflows/.github/actions/deps-cache@main
     - uses: scalacenter/sbt-dependency-submission@d84eef4c09e633bcf5f113bcad7fd5e9af1baee9 # v3, specifically v3.2.3
@@ -299,6 +289,8 @@ jobs:
     if: ${{ !cancelled() }}
     uses: softwaremill/github-actions-workflows/.github/workflows/save-deps-cache.yml@main
 
+  # not using softwaremill/github-actions-workflows/.github/workflows/publish-release-deps-cache.yml, as each Java
+  # version publishes different modules (Native / Loom), and needs extra packages
   publish:
     name: Publish release
     needs: [ci, codegen-sbt-plugin]
