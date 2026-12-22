@@ -53,7 +53,8 @@ private[nativeio] object TapirWebSocket {
   }
 
   /** Feeds the received frames into `pipe` and sends what it emits. Closes with 1000 when the pipe completes, with 1011 when it fails, and
-    * with 1001 when the thread is interrupted. Returns when the connection fails or the peer breaks the protocol.
+    * with 1001 when the thread is interrupted. Returns when the connection fails or the peer breaks the protocol, and `closeTimeout` after
+    * the peer closed when the pipe has not completed by then.
     */
   private def run[REQ, RESP](
       socket: WebSocket,
@@ -83,6 +84,8 @@ private[nativeio] object TapirWebSocket {
             new ReceivedFrames(socket, output).foreach(request => requests.send(request))
             requests.done()
           }
+          sleep(options.closeTimeout)
+          throw WebSocketClosed(None)
         }
         closingOnFailure(socket) {
           pipe(Flow.fromSource(requests)).runForeach(response => peer(socket.send(output.responses.encode(response))))

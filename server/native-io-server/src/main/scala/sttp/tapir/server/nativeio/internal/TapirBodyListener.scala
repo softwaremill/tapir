@@ -24,12 +24,12 @@ private[nativeio] object TapirBodyListener extends BodyListener[Identity, Respon
     }
   }
 
-  /** Runs `action`; reports its failure to `callback` and rethrows it. */
+  /** Runs `action`; reports any failure, an interruption included, to `callback` and rethrows it. */
   private def reportingFailure[A](callback: Try[Unit] => Unit)(action: => A): A = {
     try {
       action
     } catch {
-      case NonFatal(e) =>
+      case e: Throwable =>
         try {
           callback(Failure(e))
         } catch {

@@ -5,7 +5,6 @@ import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.nio.file.Files
 import scala.util.Using
-import scala.util.control.NonFatal
 
 import ox.Chunk
 import ox.flow.Flow
@@ -65,7 +64,7 @@ private[nativeio] final class TapirRequestBody(createFile: ServerRequest => Tapi
         try {
           Using.resources(stream, Files.newOutputStream(file.toPath))((source, target) => source.transferTo(target))
         } catch {
-          case NonFatal(e) =>
+          case e: Throwable =>
             deleteFile(file)
             throw e
         }

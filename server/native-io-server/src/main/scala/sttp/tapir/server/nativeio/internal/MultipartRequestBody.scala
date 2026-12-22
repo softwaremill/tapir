@@ -3,7 +3,6 @@ package sttp.tapir.server.nativeio.internal
 import java.io.{ByteArrayInputStream, InputStream}
 import java.nio.charset.Charset
 import scala.util.Try
-import scala.util.control.NonFatal
 
 import sttp.model.{HeaderNames, MediaType, Part}
 import sttp.tapir.{RawBodyType, RawPart, TapirFile}
@@ -45,7 +44,7 @@ private[nativeio] final class MultipartRequestBody(
         }
       }
     } catch {
-      case NonFatal(e) =>
+      case e: Throwable =>
         parts.result().flatMap(_.createdFiles).foreach(file => deleteFile(file.file))
         throw e match {
           case malformed: MultipartException => InvalidMultipartBodyException(malformed)
