@@ -333,6 +333,16 @@ class InjectionSecuritySpec extends CompileCheckTestBase {
     out should include("* / ; System.exit(0)")
   }
 
+  it should "not let a server description leave the generated block comment open" in {
+    // Scala block comments nest, so with an open `/*` the comment would end in the URL, and its remainder would be compiled as code.
+    val url = "https://example.com */ } ; injectedCall() ; object S { //"
+    Seq("Production /*", "/*/", "/**/*", "*//*").foreach { description =>
+      withClue(s"description: $description") {
+        ServersGenerator.genServerDefinitions(Seq(OpenapiServer(url, description = Some(description))), isScala3).get.shouldCompile()
+      }
+    }
+  }
+
   it should "reject a security-scheme name that reaches a raw class identifier" in {
     val evil = """A(v:String)extends AnyRef}; object Evil{ System.exit(0) }; case class B"""
     val doc = OpenapiDocument(

@@ -106,8 +106,10 @@ object ServersGenerator {
     // `*/` unicode escape cannot be reconstructed by Scala 2's unicode pre-scan (which runs before comment
     // lexing) into a `*/`, and textually break any literal `*/`. Either could otherwise close the comment early and
     // inject the code that follows. See GHSA-gpcc-36pq-8qxr.
+    // Block comments nest, so also break any `/*`: it would keep the comment open until a `*/` in a later value (e.g. the
+    // server URL), and the rest of that value would be compiled as code. See GHSA-5qwj-pw4r-r8hf.
     description
-      .map(d => s"/*\n${indent(2)(d.replace("\\", "\\\\").replace("*/", "* /"))}\n*/\n")
+      .map(d => s"/*\n${indent(2)(d.replace("\\", "\\\\").replace("*/", "* /").replace("/*", "/ *"))}\n*/\n")
       .getOrElse("")
 
 }
