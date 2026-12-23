@@ -2,6 +2,7 @@ package sttp.tapir.codegen.dedup
 
 import sttp.tapir.codegen.openapi.models.OpenapiModels.OpenapiDocument
 import sttp.tapir.codegen.security.SecurityWrapperDefn
+import sttp.tapir.codegen.util.NameHelpers.formatClassName
 
 /** Describes a dependency package whose models may be reused via type aliases. */
 case class PackageReuseContext(
@@ -41,12 +42,15 @@ object PackageReuseContext {
     )
   }
 
-  def aliasType(name: String, ctx: PackageReuseContext, separateFilesForModels: Boolean): String =
-    s"type $name = ${ctx.modelRoot(separateFilesForModels)}.$name"
+  def aliasType(name: String, ctx: PackageReuseContext, separateFilesForModels: Boolean): String = {
+    val className = formatClassName(name)
+    s"type $className = ${ctx.modelRoot(separateFilesForModels)}.$className"
+  }
   def enumAliasType(name: String, ctx: PackageReuseContext, separateFilesForModels: Boolean): String = {
+    val className = formatClassName(name)
     val parentPkg = ctx.modelRoot(separateFilesForModels)
-    s"""type $name = $parentPkg.$name
-       |val $name = $parentPkg.$name""".stripMargin
+    s"""type $className = $parentPkg.$className
+       |val $className = $parentPkg.$className""".stripMargin
   }
 
   def isReusedSchema(name: String, ctx: PackageReuseContext): Boolean = ctx.reusedSchemas.contains(name)

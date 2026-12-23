@@ -267,4 +267,46 @@ class SchemaParserSpec extends AnyFlatSpec with Matchers with Checkers {
     )
   }
 
+  it should "accept schema names and refs with underscores, hyphens, and dots while rejecting invalid names" in {
+    Seq("pet-1", "pet.details", "pet_1").foreach { schemaName =>
+      val yaml =
+        s"""schemas:
+           |  $schemaName:
+           |    type: string
+           |  ref_holder:
+           |    $$ref: '#/components/schemas/$schemaName'
+           |""".stripMargin
+      val res = parser.parse(yaml).leftMap(err => err: Error).flatMap(_.as[OpenapiComponent])
+      res.isRight shouldBe true
+    }
+
+    Seq("123pet", "bad name", "bad@name", "bad`name", "").foreach { invalidName =>
+      val yaml =
+        s"""schemas:
+           |  "$invalidName":
+           |    type: string
+           |""".stripMargin
+      val res = parser.parse(yaml).leftMap(err => err: Error).flatMap(_.as[OpenapiComponent])
+      res.isLeft shouldBe true
+    }
+
+    Seq("#/components/schemas/123pet", "#/components/schemas/bad name", "#/components/schemas/bad@name").foreach { invalidRef =>
+      val yaml = s"""$$ref: "$invalidRef""""
+      val res = parser.parse(yaml).leftMap(err => err: Error).flatMap(_.as[OpenapiSchemaType.OpenapiSchemaRef])
+      res.isLeft shouldBe true
+    }
+
+    // Parameter/header refs use validComponentKey and continue to accept leading digits while rejecting unsafe characters
+    parser
+      .parse("""$ref: "#/components/parameters/123-param"""")
+      .leftMap(err => err: Error)
+      .flatMap(_.as[OpenapiSchemaType.OpenapiSchemaRef])
+      .isRight shouldBe true
+    parser
+      .parse("""$ref: "#/components/parameters/bad param"""")
+      .leftMap(err => err: Error)
+      .flatMap(_.as[OpenapiSchemaType.OpenapiSchemaRef])
+      .isLeft shouldBe true
+  }
+
 }

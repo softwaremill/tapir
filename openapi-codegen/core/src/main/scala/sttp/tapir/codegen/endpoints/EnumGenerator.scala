@@ -20,14 +20,16 @@ object EnumGenerator {
     // Enum values come from the (untrusted) OpenAPI document and are emitted as Scala identifiers; the shared helper
     // backtick-quotes them and rejects values that cannot be safely quoted. See GHSA-gpcc-36pq-8qxr.
     def maybeEscaped(s: String) = NameHelpers.safeEnumMemberName(s)
+    val className = NameHelpers.formatClassName(name)
+    val supportSuffix = NameHelpers.addName("", name)
     if (targetScala3) {
       val maybeCompanion =
         if (alwaysGenerateParamSupport || queryParamRefs.contains(name)) {
           def helperImpls =
-            s"""  given enumCodecSupport${name.capitalize}: ExtraParamSupport[$name] =
-               |    extraCodecSupport[$name]""".stripMargin
+            s"""  given enumCodecSupport$supportSuffix: ExtraParamSupport[$className] =
+               |    extraCodecSupport[$className]""".stripMargin
           s"""
-             |object $name {
+             |object $className {
              |$helperImpls
              |}""".stripMargin
         } else ""
@@ -50,28 +52,28 @@ object EnumGenerator {
           " derives zio.json.JsonCodec, enumextensions.EnumMirror"
       }
       s"""$maybeCompanion
-         |enum $name$maybeCodecExtensions {
+         |enum $className$maybeCodecExtensions {
          |  case ${obj.items.map(i => maybeEscaped(i.value)).mkString(", ")}
          |}""".stripMargin :: Nil
     } else {
-      val members = obj.items.map { i => s"case object ${maybeEscaped(i.value)} extends $name" }
+      val members = obj.items.map { i => s"case object ${maybeEscaped(i.value)} extends $className" }
       val maybeCodecExtension = jsonSerdeLib match {
         case _ if !alwaysGenerateParamSupport && !jsonParamRefs.contains(name) && !queryParamRefs.contains(name) =>
           ""
         case JsonSerdeLib.Circe =>
-          s" with enumeratum.CirceEnum[$name]"
+          s" with enumeratum.CirceEnum[$className]"
         case JsonSerdeLib.Jsoniter | JsonSerdeLib.Zio =>
           ""
       }
       val maybeQueryCodecDefn =
         if (alwaysGenerateParamSupport || queryParamRefs.contains(name)) {
           s"""
-               |  implicit val enumCodecSupport${name.capitalize}: ExtraParamSupport[$name] =
-               |    extraCodecSupport[$name]("${name}", ${name})""".stripMargin
+               |  implicit val enumCodecSupport$supportSuffix: ExtraParamSupport[$className] =
+               |    extraCodecSupport[$className]("${name}", ${className})""".stripMargin
         } else ""
       s"""
-         |sealed trait $name extends enumeratum.EnumEntry
-         |object $name extends enumeratum.Enum[$name]$maybeCodecExtension {
+         |sealed trait $className extends enumeratum.EnumEntry
+         |object $className extends enumeratum.Enum[$className]$maybeCodecExtension {
          |  val values = findValues
          |${indent(2)(members.mkString("\n"))}$maybeQueryCodecDefn
          |}""".stripMargin :: Nil

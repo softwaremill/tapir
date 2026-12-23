@@ -204,6 +204,8 @@ param serdes.
 Models containing binary data cannot be re-used between json and multi-part form endpoints, due to having different
 representation types for the binary data
 
+Schema names are converted into Scala identifiers according to the generator's naming convention (for example, stripping `_`, `-`, `.`, and `+` separators and capitalizing the leading character, so `pet_1` becomes `Pet1` and `pet_status` becomes `Petstatus`). This means that distinct OpenAPI schema names can potentially collide after conversion; for example, `pet_1` and `Pet1` both result in `Pet1`.
+
 We currently miss a few OpenApi features. Notable are:
 
 - anyOf

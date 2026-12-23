@@ -7,7 +7,7 @@ import sttp.tapir.codegen.openapi.models.OpenapiModels.OpenapiDocument
 import sttp.tapir.codegen.openapi.models.OpenapiSchemaType
 import sttp.tapir.codegen.openapi.models.OpenapiSchemaType._
 import sttp.tapir.codegen.util.JavaEscape
-import sttp.tapir.codegen.util.NameHelpers.{indent, safeVariableName, strippedToCamelCase}
+import sttp.tapir.codegen.util.NameHelpers.{addName, formatClassName, indent, safeVariableName, strippedToCamelCase}
 
 import scala.annotation.tailrec
 
@@ -18,8 +18,8 @@ case class ValidationDefns(defns: Map[String, ValidationDefn]) {
     .flatMap { d =>
       d.construct(defns.keySet)
         .map { impl =>
-          val vName = s"${d.name}Validator"
-          if (packageReuse.reusedSchemas.contains(d.tpe))
+          val vName = ValidationGenerator.validatorName(d.name)
+          if (packageReuse.reusedSchemas.contains(d.tpe) || packageReuse.reusedSchemas.contains(d.name))
             s"def $vName: Validator[${d.tpe}] = ${packageReuse.dependencyModelPath}Validators.$vName"
           else s"lazy val $vName: Validator[${d.tpe}] = $impl"
         }
@@ -37,6 +37,7 @@ object ValidationDefns {
 }
 
 object ValidationGenerator {
+  def validatorName(name: String): String = safeVariableName(s"${addName("", name)}Validator")
   private def render(n: JsonNumber): String = n.toLong.map(_.toString).getOrElse(n.toDouble.toString)
   private def allowNull(tpe: String, required: Boolean)(s: String): String = if (required) s
   else
@@ -103,8 +104,8 @@ object ValidationGenerator {
     Seq(
       ValidationDefn(
         r.stripped.capitalize,
-        r.stripped.capitalize,
-        (defns: Set[String]) => if (defns.contains(r.stripped)) Some(s"${r.stripped}Validator") else None,
+        formatClassName(r.stripped),
+        (defns: Set[String]) => if (defns.contains(r.stripped)) Some(validatorName(r.stripped)) else None,
         refOnly = true
       )
     )
@@ -160,7 +161,7 @@ object ValidationGenerator {
   )(
       name: String
   )(restrictionsToString: Restrictions => Seq[String], mkValidation: (String, String) => String, iTypeToCType: String => String) = {
-    val itemName = s"${name.capitalize}Item"
+    val itemName = formatClassName(addName(addName("", name), "item"))
 
     def genTypeName(t: OpenapiSchemaType): String = t match {
       case OpenapiSchemaAllOf(Seq(singleType)) => genTypeName(singleType)
@@ -186,7 +187,7 @@ object ValidationGenerator {
       case Nil                                                        => None
       case _ if elemType.isInstanceOf[OpenapiSchemaRef] && ignoreRefs => None
       case h +: _                                                     =>
-        Some(defns => if (validationExists(defns)(elemType, ignoreRefs)) Some(mkItemValidation(h.name + "Validator")) else None)
+        Some(defns => if (validationExists(defns)(elemType, ignoreRefs)) Some(mkItemValidation(validatorName(h.name))) else None)
     }
     ((validations, maybeItemValidation) match {
       case (Nil, None)            => Nil
@@ -269,7 +270,7 @@ object ValidationGenerator {
 
   private def genObjDef(schemas: Map[String, OpenapiSchemaType], ignoreRefs: Boolean)(name: String, o: OpenapiSchemaObject) = o match {
     case OpenapiSchemaObject(ts, rs, nb, _) =>
-      val rawTpeName = name.capitalize
+      val rawTpeName = formatClassName(name)
       val tpeName = opt(rawTpeName, nb)
       val elemValidators = ts.map { case (fn, f) =>
         // `fn` is a property name that may be a plain scalar (not restricted by NameValidation) and is concatenated
@@ -310,7 +311,7 @@ object ValidationGenerator {
       // TODO: Handle top-level object validations
       val elemValidations: Seq[(String, Set[String] => Boolean)] = validatedElemRefs.map { case (fn, (vn, nb, tpe)) =>
         (
-          mkElemValidation(fn, (tpe match { case r: OpenapiSchemaRef => r.stripped; case _ => vn }) + "Validator", nb),
+          mkElemValidation(fn, validatorName(tpe match { case r: OpenapiSchemaRef => r.stripped; case _ => vn }), nb),
           validationExists(_: Set[String])(tpe, ignoreRefs)
         )
       }.toSeq
@@ -346,24 +347,25 @@ object ValidationGenerator {
   private def genOneOfDef(ignoreRefs: Boolean)(name: String, m: OpenapiSchemaOneOf): Seq[ValidationDefn] = m match {
     case OpenapiSchemaOneOf(t, _) if ignoreRefs || !t.forall(_.isInstanceOf[OpenapiSchemaRef]) => Nil
     case OpenapiSchemaOneOf(ts: Seq[OpenapiSchemaRef @unchecked], _)                           =>
+      val oneOfClassName = formatClassName(name)
       Seq(
         ValidationDefn(
           name,
-          name,
+          oneOfClassName,
           (defns: Set[String]) => {
             val (filtered, rest) = ts.partition(t => defns.contains(t.stripped))
             if (filtered.isEmpty) None
             else {
               val cases = (filtered.map { case r =>
-                s"case o: ${r.stripped} => ${r.stripped}Validator.apply(o)"
+                s"case o: ${formatClassName(r.stripped)} => ${validatorName(r.stripped)}.apply(o)"
               } ++ (if (rest.nonEmpty) Seq("case _ => Nil") else Nil)).mkString("\n")
               Some(s"""Validator.custom(
-                   |  (obj: $name) => (obj match {
+                   |  (obj: $oneOfClassName) => (obj match {
                    |${indent(4)(cases)}
                    |  }) match {
                    |    case Nil => ValidationResult.Valid
                    |    case errs =>
-                   |      val msgs: List[String] = s"OneOf variant validation failed for $name (type $${obj.getClass.getSimpleName})" +:
+                   |      val msgs: List[String] = s"OneOf variant validation failed for $oneOfClassName (type $${obj.getClass.getSimpleName})" +:
                    |        errs.flatMap(_.customMessage).toList
                    |      ValidationResult.Invalid(msgs)
                    |  }

@@ -72,8 +72,6 @@ object InAndOutComponents {
       (tapirCodegenDirectives.contains(forceReqEager) && position == Request) ||
       (tapirCodegenDirectives.contains(forceRespEager) && position == Response))
 
-
-
   private[endpoints] def contentTypeMapper(
       contentType: String,
       schema: OpenapiSchemaType,
@@ -97,10 +95,10 @@ object InAndOutComponents {
       }
       maybeValidatorRef
         .flatMap(validators.defns.get)
-        .map(_.name)
+        .map(d => sttp.tapir.codegen.validation.ValidationGenerator.validatorName(d.name))
         .map {
-          case n if !r => s".validateOption(${n}Validator)"
-          case n       => s".validate(${n}Validator)"
+          case vName if !r => s".validateOption($vName)"
+          case vName       => s".validate($vName)"
         }
         .getOrElse("")
     }
