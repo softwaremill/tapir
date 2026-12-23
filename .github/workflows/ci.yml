@@ -89,7 +89,7 @@ jobs:
         echo "STTP_NATIVE=1" >> $GITHUB_ENV
     - name: Install scala-cli
       if: matrix.target-platform == 'JVM' && matrix.java == '21' && matrix.scala-version == '3'
-      run: .github/scripts/install-scala-cli.sh
+      uses: softwaremill/github-actions-workflows/.github/actions/install-scala-cli@install-scala-cli
     - name: Enable Loom-specific modules
       if: matrix.java == '21'
       run: echo "ONLY_LOOM=1" >> $GITHUB_ENV
