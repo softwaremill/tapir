@@ -1,7 +1,6 @@
 package sttp.tapir.json.pickler.internal.compiletime
 
 import hearth.MacroCommons
-import hearth.fp.data.NonEmptyList
 import hearth.fp.effect.*
 import hearth.fp.instances.*
 import hearth.fp.syntax.*
@@ -385,25 +384,29 @@ private[pickler] trait SchemaDerivation {
   }
 
   /** `(value: A) => value match { case _: Leaf0 => 0; case _: Leaf1 => 1; ... }`, the dispatch behind `SCoproduct.subtypeSchema` (and hence
-    * `Schema.applyValidation`). A type-test match is the only dispatch that handles parameterless Scala 3 enum cases (all one runtime
-    * class, so matched by value) and nested classes alike. The cases are built over the leaves directly rather than with `Enum.matchOn`,
-    * which keys children by simple name and would drop one of two same-named leaves.
+    * `Schema.applyValidation`), built from the same leaf cases as [[TypeShape.leavesOf]].
     */
   private def subtypeIndexExpr[A: Type](leaves: List[(String, ??<:[A])]): MIO[Expr[A => Int]] = {
     implicit val IntT: Type[Int] = STypes.IntT
 
-    def leafCase[Leaf: Type](index: Int): MatchCase[Expr[Int]] = {
-      val matched =
-        if (Type.isVal[Leaf] && !Type.isObject[Leaf]) Expr.singletonOf[Leaf].fold(MatchCase.typeMatch[Leaf]())(MatchCase.eqValue[Leaf](_))
-        else MatchCase.typeMatch[Leaf]()
-      matched.map(_ => Expr(index))
+    def indexOf(leaf: ??<:[A]): Int = leaves.indexWhere { case (_, known) =>
+      import known.Underlying as Known, leaf.Underlying as Leaf
+      Type[Known] =:= Type[Leaf]
     }
 
-    val cases = leaves.zipWithIndex.map { case ((_, leaf), index) => import leaf.Underlying as Leaf; leafCase[Leaf](index) }
-    LambdaBuilder
-      .of1[A]("value")
-      .traverse(value => MIO.pure(NonEmptyList.fromList(cases).fold(Expr(-1))(value.matchOn[Int](_))))
-      .map(_.build[Int])
+    Enum.parse[A].toOption match {
+      case None    => MIO.pure(Expr.quote((_: A) => -1))
+      case Some(e) =>
+        LambdaBuilder
+          .of1[A]("value")
+          .traverse { value =>
+            e.matchOn[MIO, Int](value, leafCases(e)) {
+              case Enum.Matched.Subtype(matched, _) => MIO.pure(Expr(indexOf(matched.tpe)))
+              case Enum.Matched.Group(_, _)         => MIO.pure(Expr(-1))
+            }.map(_.getOrElse(Expr(-1)))
+          }
+          .map(_.build[Int])
+    }
   }
 
   /** An all-singleton hierarchy (`Shape.Enumeration`): `SString` plus a `Validator.enumeration` of the singleton values — the schema

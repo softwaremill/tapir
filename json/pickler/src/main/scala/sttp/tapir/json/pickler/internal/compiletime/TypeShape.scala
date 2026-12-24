@@ -183,27 +183,14 @@ private[pickler] trait TypeShape { this: MacroCommons & StdExtensions =>
   }
 
   /** The **leaves** of a sealed hierarchy: an intermediate sealed trait contributes its own children, not itself, so `Pet -> Rodent ->
-    * Hamster` yields `Hamster` as a direct subtype. Falls back to the direct children when the hierarchy cannot be enumerated exhaustively.
+    * Hamster` yields `Hamster` as a direct subtype. Same-named leaves of different scopes are all kept, and a leaf reachable through two
+    * intermediate traits is listed once.
     */
-  def leavesOf[A: Type]: List[(String, ??<:[A])] = {
-    val root = UntypedType.fromTyped[A]
-    // Hearth's `exhaustiveChildren` is keyed by simple name, collapsing e.g. `A.Same` and `B.Same`; this is the same walk over the
-    // list form.
-    def leaves(tpe: UntypedType): Option[List[(String, UntypedType)]] =
-      tpe.directChildrenList.flatMap(_.foldLeft(Option(List.empty[(String, UntypedType)])) {
-        case (None, _)                                                     => None
-        case (Some(acc), child @ (_, sub)) if sub.isObject || sub.isVal    => Some(acc :+ child)
-        case (Some(acc), (_, sub)) if sub.isSealed && !sub.isJavaEnumValue => leaves(sub).map(acc ++ _)
-        case (_, (_, sub)) if !root.isEnumeration && sub.isAbstract        => None
-        case (Some(acc), child)                                            => Some(acc :+ child)
-      })
-    // A leaf reachable through two intermediate traits is listed once.
-    def distinct(all: List[(String, UntypedType)]) = all.foldLeft(List.empty[(String, UntypedType)]) { (acc, child) =>
-      if (acc.exists(_._2 =:= child._2)) acc else acc :+ child
-    }
-    val exhaustive = leaves(root).map(all => if (root.isEnumeration) all else all.filter(_._2 <:< root)).map(distinct).filter(_.nonEmpty)
-    exhaustive.getOrElse(root.directChildrenList.getOrElse(Nil)).map { case (name, sub) => name -> sub.asTyped[A].as_??<:[A] }
-  }
+  def leavesOf[A: Type]: List[(String, ??<:[A])] =
+    Enum.parse[A].toOption.toList.flatMap(e => leafCases(e).subtypes.map(subtype => subtype.name -> subtype.tpe))
+
+  /** The cases of `e` with every nested sealed type replaced by its children: one case per leaf, in the order of [[leavesOf]]. */
+  def leafCases[A](e: Enum[A]): Enum.Cases[A] = e.cases.expandAll
 
   /** Whether `A` extends a sealed trait or class: jsoniter's condition for writing the discriminator of `A` on its own. */
   def hasSealedParent[A: Type]: Boolean = Type[A].baseClasses.exists { base =>
