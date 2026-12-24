@@ -8,14 +8,14 @@ object TapirGeneratedEndpoints {
   import sttp.tapir.generic.auto._
   import sttp.tapir.json.circe._
   import io.circe.generic.semiauto._
-  
+
   import sttp.tapir.generated.v2.TapirGeneratedEndpointsJsonSerdes._
   import TapirGeneratedEndpointsSchemas._
 
 
-  
-  
-  
+
+
+
   case class CommaSeparatedValues[T](values: List[T])
   case class ExplodedValues[T](values: List[T])
   trait ExtraParamSupport[T] {
@@ -56,7 +56,7 @@ object TapirGeneratedEndpoints {
   type ByteString <: Array[Byte]
   implicit def toByteString(ba: Array[Byte]): ByteString = ba.asInstanceOf[ByteString]
 
-  
+
   case class Pet (
     name: String,
     species: Option[String] = None
@@ -72,8 +72,8 @@ object TapirGeneratedEndpoints {
       .get
       .in(("pets"))
       .out(jsonBody[List[Pet]].description("OK"))
-  
-  
+
+
   lazy val generatedEndpoints = List(listPets)
 
 }
