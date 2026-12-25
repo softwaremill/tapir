@@ -21,7 +21,13 @@ class SchemaCodecAgreementTest extends AnyFlatSpec with Matchers with ScalaCheck
   /** The jsoniter codec is used directly: the tapir `Codec` on top of it maps `None` of an optional root to an empty body
     * (`Codec.anyString`), which is not JSON and not this module's doing.
     */
-  private def agree[T: Arbitrary](pickler: Pickler[T]): Unit = {
+  private def agree[T: Arbitrary](pickler: Pickler[T]): Unit = agreeComparing(pickler)(identity)
+
+  /** As [[agree]], comparing the decoded value with the written one through `comparable` (arrays have no structural equality).
+    *
+    * Also the other direction: the JSON without any one field the schema documents as optional still decodes.
+    */
+  private def agreeComparing[T: Arbitrary](pickler: Pickler[T])(comparable: T => Any): Unit = {
     given com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[T] = pickler.codec
     forAll { (value: T) =>
       val json = writeToString(value)
@@ -29,7 +35,13 @@ class SchemaCodecAgreementTest extends AnyFlatSpec with Matchers with ScalaCheck
       withClue(s"value $value encoded as $json under schema ${pickler.schema}:\n") {
         mismatches shouldBe Nil
       }
-      readFromString[T](json) shouldBe value
+      comparable(readFromString[T](json)) shouldBe comparable(value)
+      // A sample per value: every subset would make the property quadratic in the size of the generated value.
+      SchemaJsonAgreement.withoutOneOptionalField(pickler.schema, ujson.read(json)).take(8).map(ujson.write(_)).foreach { omitted =>
+        scala.util.Try(readFromString[T](omitted)).failed.foreach { error =>
+          fail(s"$omitted, documented as valid by schema ${pickler.schema}, failed to decode: $error")
+        }
+      }
     }
   }
 
@@ -119,6 +131,24 @@ class SchemaCodecAgreementTest extends AnyFlatSpec with Matchers with ScalaCheck
 
   it should "hold for java.time and UUID leaves, including their formats" in {
     agree(Pickler.derived[TimeLeaves])
+  }
+
+  it should "hold for every kind of number" in {
+    agree(Pickler.derived[Numbers])
+  }
+
+  it should "hold for arrays" in {
+    agreeComparing(Pickler.derived[ArrayHolder])(a => (a.ints.toList, a.bytes.toList, a.items.toList))
+  }
+
+  it should "hold for a generic case class" in {
+    agree(Pickler.derived[GenericBox[Int]])
+    agree(Pickler.derived[GenericBox[FlatClass]])
+  }
+
+  it should "hold for a subtype of a sealed hierarchy derived on its own" in {
+    agreeUnderEveryConfiguration[StatusOk]
+    agree(Pickler.derived[StatusInternalError.type])
   }
 
   it should "hold for a case class with more than 22 fields" in {
