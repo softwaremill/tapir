@@ -30,10 +30,8 @@ private[pickler] trait ImplicitPicklerSupport { this: MacroCommons & PlatformSup
 
   private def PicklerOf[A: Type]: Type[Pickler[A]] = Type.of[Pickler[A]]
 
-  private lazy val autoDerivation: List[UntypedMethod] = {
-    implicit val AutoT: Type[auto.type] = Type.of[auto.type]
-    Type[auto.type].unsortedMethodsNamed("picklerForType").map(_.asUntyped)
-  }
+  private lazy val autoDerivation: List[UntypedMethod] =
+    UntypedType.fromTyped(using Type.of[auto.type]).unsortedMethodsNamed("picklerForType")
 
   /** The user pickler to use for a nested `A`: none for excluded types, subtypes of a sealed hierarchy, or derived picklers referring back
     * to an excluded type.
@@ -56,7 +54,7 @@ private[pickler] trait ImplicitPicklerSupport { this: MacroCommons & PlatformSup
       case Some(cached) => cached.map(_.value.asInstanceOf[Expr[Pickler[A]]])
       case None         =>
         implicit val PicklerA: Type[Pickler[A]] = PicklerOf[A]
-        val found = Type[Pickler[A]].summonExprIgnoring(autoDerivation*).toOption
+        val found = Expr.summoning[Pickler[A]].ignoring(autoDerivation*).resolveAsOption
         memo = memo.updated[A](found.map(_.as_??))
         found
     }

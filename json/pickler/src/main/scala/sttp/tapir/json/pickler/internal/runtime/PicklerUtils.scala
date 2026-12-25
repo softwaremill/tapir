@@ -1,12 +1,10 @@
 package sttp.tapir.json.pickler.internal.runtime
 
-import com.github.plokhotnyuk.jsoniter_scala.core.{readFromString, writeToString, JsonReaderException, JsonValueCodec, ReaderConfig}
+import com.github.plokhotnyuk.jsoniter_scala.core.{JsonValueCodec, ReaderConfig, WriterConfig}
 import sttp.tapir.Codec.JsonCodec
-import sttp.tapir.DecodeResult.Error.{JsonDecodeException, JsonError}
-import sttp.tapir.DecodeResult.{Error, Value}
-import sttp.tapir.{Codec, Schema}
-
-import scala.util.{Failure, Success, Try}
+import sttp.tapir.Schema
+import sttp.tapir.json.jsoniter.TapirJsonJsoniter
+import sttp.tapir.json.pickler.Pickler
 
 /** Runtime helpers invoked by macro-generated code, plus the bridge from a jsoniter-scala codec to a tapir codec.
   *
@@ -14,20 +12,11 @@ import scala.util.{Failure, Success, Try}
   */
 object PicklerUtils {
 
-  /** Mirrors `sttp.tapir.json.jsoniter.TapirJsonJsoniter.jsoniterCodec`, kept here so that this module does not have to depend on
-    * `tapir-jsoniter-scala`.
-    */
-  def toTapirCodec[A](codec: JsonValueCodec[A], schema: Schema[A], readerConfig: ReaderConfig): JsonCodec[A] = {
-    given JsonValueCodec[A] = codec
-    given Schema[A] = schema
-    Codec.json[A] { s =>
-      Try(readFromString[A](s, readerConfig)) match {
-        case Success(v)                          => Value(v)
-        case Failure(error: JsonReaderException) =>
-          val errMsg = Option(error.getMessage)
-          Error(s, JsonDecodeException(errors = errMsg.toList.map(e => JsonError(e, Nil)), error))
-        case Failure(error) => Error(s, JsonDecodeException(errors = List.empty, error))
-      }
-    } { a => writeToString[A](a) }
-  }
+  def toTapirCodec[A](codec: JsonValueCodec[A], schema: Schema[A], readerConfig: ReaderConfig, writerConfig: WriterConfig): JsonCodec[A] =
+    TapirJsonJsoniter.jsonCodec(
+      if (readerConfig eq Pickler.defaultReaderConfig) codec else CodecCombinators.decodingNestedWith(readerConfig, codec),
+      schema,
+      readerConfig,
+      writerConfig
+    )
 }

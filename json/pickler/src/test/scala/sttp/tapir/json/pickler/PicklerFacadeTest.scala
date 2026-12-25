@@ -2,7 +2,7 @@ package sttp.tapir.json.pickler
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
-import com.github.plokhotnyuk.jsoniter_scala.core.{JsonReader, JsonValueCodec, JsonWriter, ReaderConfig}
+import com.github.plokhotnyuk.jsoniter_scala.core.{JsonReader, JsonValueCodec, JsonWriter, ReaderConfig, WriterConfig}
 import sttp.tapir.DecodeResult.Value
 import sttp.tapir.SchemaType.{SCoproduct, SOpenProduct, SProduct, SString}
 import sttp.tapir.{DecodeResult, Schema, Validator}
@@ -93,6 +93,17 @@ class PicklerFacadeTest extends AnyFlatSpec with Matchers {
     an[IllegalArgumentException] should be thrownBy Pickler.derivedEnumeration[ColorEnum].customStringBased(_ => "same")
   }
 
+  it should "render the cases as numbers, in the JSON and in the schema, when customIntBased" in {
+    val pickler = Pickler.derivedEnumeration[RichColorEnum].customIntBased(_.code)
+    roundTrip(pickler, RichColorEnum.Cyan, "3")
+    pickler.toCodec.decode("4") should not be a[Value[?]]
+    pickler.schema.schemaType shouldBe sttp.tapir.SchemaType.SInteger[RichColorEnum]()
+    val validator = pickler.schema.validator.asInstanceOf[Validator.Enumeration[RichColorEnum]]
+    validator.encode.flatMap(_(RichColorEnum.Cyan)) shouldBe Some(3)
+    SchemaJsonAgreement.mismatches(pickler.schema, ujson.read("3")) shouldBe Nil
+    an[IllegalArgumentException] should be thrownBy Pickler.derivedEnumeration[ColorEnum].customIntBased(_ => 1)
+  }
+
   it should "reject a hierarchy with non-singleton cases" in {
     typeCheckErrors("Pickler.derivedEnumeration[ErrorCode]").map(_.message).mkString should include("cases with fields: ")
     typeCheckErrors("Pickler.derivedEnumeration[FlatClass]").map(_.message).mkString should include("is not one")
@@ -112,6 +123,14 @@ class PicklerFacadeTest extends AnyFlatSpec with Matchers {
     // with no fields) documents. Only as a member of an all-singleton hierarchy is it a bare string.
     Pickler.derived[VariantA.type].toCodec.encode(VariantA) shouldBe "{}"
     Pickler.derived[VariantA.type].schema.schemaType shouldBe SProduct[VariantA.type](Nil)
+  }
+
+  it should "derive a case of an enum with parameters on its own, as an empty object" in {
+    val pickler = Pickler.derived[RichColorEnum.Cyan.type]
+    pickler.toCodec.encode(RichColorEnum.Cyan) shouldBe "{}"
+    pickler.toCodec.decode("""{"ignored":1}""") shouldBe Value(RichColorEnum.Cyan)
+    pickler.toCodec.decode("1") shouldBe a[DecodeResult.Error]
+    pickler.schema.schemaType shouldBe SProduct[RichColorEnum.Cyan.type](Nil)
   }
 
   behavior of "picklerForMap"
@@ -148,7 +167,9 @@ class PicklerFacadeTest extends AnyFlatSpec with Matchers {
   }
 
   it should "still require picklerForMap for a non-String key in structural derivation" in {
-    assertDoesNotCompile("""Pickler.derived[ClassWithMapCustomKey]""")
+    typeCheckErrors("""Pickler.derived[ClassWithMapCustomKey]""").map(_.message).mkString should include(
+      "Cannot derive Pickler for a Map with non-String keys (java.util.UUID)"
+    )
   }
 
   behavior of "asOption / asIterable / asArray"
@@ -281,6 +302,26 @@ class PicklerFacadeTest extends AnyFlatSpec with Matchers {
       given ReaderConfig = ReaderConfig.withCheckForEndOfInput(false)
       jsonBody[Int](using Pickler.derived[Int]).codec.decode(body) shouldBe Value(1)
     }
+  }
+
+  it should "decode the values inside an Either using the ReaderConfig given in scope" in {
+    val hexDump = "+----------+"
+    def message(result: DecodeResult[?]): String = result match {
+      case DecodeResult.Error(_, e: DecodeResult.Error.JsonDecodeException) => e.underlying.getMessage
+      case other                                                            => fail(s"expected a JSON decode error, got $other")
+    }
+    given ReaderConfig = Pickler.defaultReaderConfig.withAppendHexDumpToParseException(true)
+    message(Pickler.derived[ClassWithEither].toCodec.decode("""{"fieldA":"a","fieldB":1}""")) should include(hexDump)
+    Pickler.derived[ClassWithEither].toCodec.decode("""{"fieldA":"a","fieldB":{"msg":"m"}}""") shouldBe
+      Value(ClassWithEither("a", Right(SimpleTestResult("m"))))
+  }
+
+  behavior of "WriterConfig"
+
+  it should "encode using the WriterConfig given in scope" in {
+    given WriterConfig = WriterConfig.withIndentionStep(2)
+    jsonBody[FlatClass](using Pickler.derived[FlatClass]).codec.encode(FlatClass(1, "b")) shouldBe
+      "{\n  \"fieldA\": 1,\n  \"fieldB\": \"b\"\n}"
   }
 }
 

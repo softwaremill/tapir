@@ -18,18 +18,17 @@ private[pickler] trait AnnotationSupport { this: MacroCommons & StdExtensions =>
     * sealed trait Pet { @description("name") def name: String }
     * case class Dog(name: String, @description("dog food") dogFood: String) extends Pet
     * }}}
-    * `Dog.name` must pick up `@description("name")`. Hearth's `Parameter#annotations` only reports annotations written on the parameter
-    * itself, so the base classes are walked explicitly.
+    * `Dog.name` must pick up `@description("name")`: Hearth reports those as the parameter's `inheritedAnnotations`.
     *
     * An annotation declared on the parameter wins over an inherited one of the same type, which is what lets a subclass override a parent's
     * `@description`.
     */
-  protected def allParamAnnotations[A: Type](param: Parameter, memberName: String): List[UntypedExpr] =
-    allParamAnnotationsTyped[A](param, memberName).map(_.asUntyped)
+  protected def allParamAnnotations[A: Type](param: Parameter): List[UntypedExpr] =
+    allParamAnnotationsTyped[A](param).map(_.asUntyped)
 
   /** Same as [[allParamAnnotations]], but keeping the annotation types so that callers can look one up. */
-  protected def allParamAnnotationsTyped[A: Type](param: Parameter, memberName: String): List[Expr_??] =
-    withInheritanceAppliedTyped(declared(param.annotations), inheritedMemberAnnotations[A](memberName))
+  protected def allParamAnnotationsTyped[A: Type](param: Parameter): List[Expr_??] =
+    withInheritanceAppliedTyped(declared(param.annotations), param.inheritedAnnotations.filterNot(isJavaAnnotation))
 
   /** The literal argument of a field's `@encodedName`, if the field has one.
     *
@@ -39,7 +38,7 @@ private[pickler] trait AnnotationSupport { this: MacroCommons & StdExtensions =>
     */
   protected def literalEncodedFieldName[A: Type](param: Parameter, memberName: String): Either[String, Option[String]] = {
     implicit val EncodedNameT: Type[Schema.annotations.encodedName] = Type.of[Schema.annotations.encodedName]
-    allParamAnnotationsTyped[A](param, memberName)
+    allParamAnnotationsTyped[A](param)
       .find { annotation =>
         import annotation.Underlying as Ann
         Type[Ann] <:< Type[Schema.annotations.encodedName]
@@ -58,9 +57,9 @@ private[pickler] trait AnnotationSupport { this: MacroCommons & StdExtensions =>
   }
 
   /** Whether a field has tapir's `@default`, declared or inherited. */
-  protected def hasDefaultAnnotation[A: Type](param: Parameter, memberName: String): Boolean = {
+  protected def hasDefaultAnnotation[A: Type](param: Parameter): Boolean = {
     val DefaultCtor = Type.Ctor1.of[Schema.annotations.default]
-    allParamAnnotationsTyped[A](param, memberName).exists(annotation => DefaultCtor.unapply(annotation.Underlying).isDefined)
+    allParamAnnotationsTyped[A](param).exists(annotation => DefaultCtor.unapply(annotation.Underlying).isDefined)
   }
 
   /** Annotations on a type, including those inherited from its base classes.
@@ -77,22 +76,16 @@ private[pickler] trait AnnotationSupport { this: MacroCommons & StdExtensions =>
       }
     )
 
-  /** Annotations on same-named members of every base class, in linearization order. */
-  private def inheritedMemberAnnotations[A: Type](memberName: String): List[Expr_??] =
-    baseClassesOf[A].flatMap { base =>
-      import base.Underlying as Base
-      Type[Base].unsortedMethods.filter(_.name == memberName).flatMap(m => declared(m.annotations))
-    }
-
   private lazy val JavaAnnotationT: Type[java.lang.annotation.Annotation] = Type.of[java.lang.annotation.Annotation]
 
-  // The compiler lists annotations in reverse declaration order. Java annotations (e.g. `@FunctionalInterface` on an interface of a Java
-  // enum) are interfaces, so the generated code could not instantiate them.
-  private def declared(annotations: List[Expr_??]): List[Expr_??] =
-    annotations.reverse.filterNot { annotation =>
-      import annotation.Underlying as Ann
-      Type[Ann] <:< JavaAnnotationT
-    }
+  // Java annotations (e.g. `@FunctionalInterface` on an interface of a Java enum) are interfaces, so the generated code could not
+  // instantiate them.
+  private def declared(annotations: List[Expr_??]): List[Expr_??] = annotations.filterNot(isJavaAnnotation)
+
+  private def isJavaAnnotation(annotation: Expr_??): Boolean = {
+    import annotation.Underlying as Ann
+    Type[Ann] <:< JavaAnnotationT
+  }
 
   /** Base classes of `A`, excluding `A` itself and the universal/`scala.*` ancestors that carry nothing useful. */
   private def baseClassesOf[A: Type]: List[??] =
@@ -126,8 +119,16 @@ private[pickler] trait AnnotationSupport { this: MacroCommons & StdExtensions =>
     }
 
   /** The first declared type-level `@encodedName` of `A`, when it is a string literal. Both derivation halves read it through this. */
-  protected def typeEncodedName[A: Type]: Option[String] = {
+  protected def typeEncodedName[A: Type]: Option[String] = firstTypeEncodedName[A].flatMap(literalStringArg(_))
+
+  /** The first declared type-level `@encodedName` of `A`, printed, when its argument is not a string literal: such a name cannot be used,
+    * as the names are computed during the expansion.
+    */
+  protected def nonLiteralTypeEncodedName[A: Type]: Option[String] =
+    firstTypeEncodedName[A].filter(literalStringArg(_).isEmpty).map(_.plainPrint)
+
+  private def firstTypeEncodedName[A: Type]: Option[Expr[Schema.annotations.encodedName]] = {
     implicit val EncodedNameT: Type[Schema.annotations.encodedName] = Type.of[Schema.annotations.encodedName]
-    Type[A].annotationsOfType[Schema.annotations.encodedName].lastOption.flatMap(literalStringArg(_))
+    Type[A].annotationsOfType[Schema.annotations.encodedName].headOption
   }
 }

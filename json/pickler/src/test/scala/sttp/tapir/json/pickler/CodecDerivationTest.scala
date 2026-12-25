@@ -144,6 +144,30 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     codec.decode("""{"fieldB":"msg205"}""") shouldBe Value(ClassWithScalaDefault("field-a-default", "msg205"))
   }
 
+  it should "write None as null in a class with an Option field whose default is not None, so that it is read back as None" in {
+    val pickler = Pickler.derived[ClassWithSomeDefault]
+    roundTrip(pickler, ClassWithSomeDefault(None, None, 1), """{"count":null,"note":null,"id":1}""")
+    roundTrip(pickler, ClassWithSomeDefault(Some(5), Some("n"), 1), """{"count":5,"note":"n","id":1}""")
+    pickler.toCodec.decode("""{"id":1}""") shouldBe Value(ClassWithSomeDefault(Some(3), None, 1))
+    SchemaJsonAgreement.mismatches(pickler.schema, ujson.read("""{"count":null,"note":null,"id":1}""")) shouldBe Nil
+  }
+
+  it should "read an empty collection back as empty, also when the field's default is not empty" in {
+    roundTrip(Pickler.derived[ClassWithListDefault], ClassWithListDefault(Nil), """{"tags":[]}""")
+    Pickler.derived[ClassWithListDefault].toCodec.decode("{}") shouldBe Value(ClassWithListDefault(List("a")))
+  }
+
+  it should "omit None in a class whose Option fields default to None" in {
+    val pickler = Pickler.derived[ClassWithNoneDefault]
+    roundTrip(pickler, ClassWithNoneDefault(None, None, 1), """{"id":1}""")
+    pickler.toCodec.decode("""{"id":1,"count":null}""") shouldBe Value(ClassWithNoneDefault(None, None, 1))
+  }
+
+  it should "write None as null in every Option field when transientNone is off, whatever the defaults" in {
+    given PicklerConfiguration = PicklerConfiguration.default.withTransientNone(false)
+    roundTrip(Pickler.derived[ClassWithNoneDefault], ClassWithNoneDefault(None, None, 1), """{"count":null,"note":null,"id":1}""")
+  }
+
   it should "work with `derives`" in {
     summon[Pickler[Book]].toCodec.encode(Book("John", "Hello")) shouldBe """{"author":"John","title":"Hello"}"""
     summon[Pickler[BookShelf]].toCodec.encode(BookShelf(List(Book("Alice", "Goodbye")))) shouldBe
@@ -236,6 +260,32 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
       """{"fieldA":{"kind":"CustomError","msg":"customErrMsg2"},"fieldB":"msg19"}"""
     )
     roundTrip(Pickler.derived[MyCaseClass], MyCaseClass(ErrorNotFound, ""), """{"fieldA":{"kind":"ErrorNotFound"},"fieldB":""}""")
+  }
+
+  it should "apply a custom discriminator value function, in the JSON and in the schema" in {
+    given PicklerConfiguration =
+      PicklerConfiguration.default.withToDiscriminatorValue(_.fullName.split('.').last.toLowerCase)
+    val pickler = Pickler.derived[MyCaseClass]
+    roundTrip(
+      pickler,
+      MyCaseClass(CustomError("customErrMsg3"), "msg20"),
+      """{"fieldA":{"$type":"customerror","msg":"customErrMsg3"},"fieldB":"msg20"}"""
+    )
+    roundTrip(pickler, MyCaseClass(ErrorNotFound, ""), """{"fieldA":{"$type":"errornotfound"},"fieldB":""}""")
+    SchemaJsonAgreement.mismatches(pickler.schema, ujson.read("""{"fieldA":{"$type":"customerror","msg":"m"},"fieldB":""}""")) shouldBe Nil
+  }
+
+  it should "use the first declared @encodedName of a type" in {
+    roundTrip(Pickler.derived[Named], NamedLeaf(1), """{"$type":"first","a":1}""")
+  }
+
+  it should "refuse an @encodedName on a type whose argument is not a string literal" in {
+    scala.compiletime.testing.typeCheckErrors("Pickler.derived[ComputedTypeName]").map(_.message).mkString should include(
+      "@encodedName on sttp.tapir.json.pickler.CodecFixtures.ComputedTypeName must be a string literal"
+    )
+    scala.compiletime.testing.typeCheckErrors("Pickler.derived[ComputedCaseEnum]").map(_.message).mkString should include(
+      "@encodedName on sttp.tapir.json.pickler.CodecFixtures.ComputedCase.type must be a string literal"
+    )
   }
 
   it should "accept the discriminator anywhere in the object" in {
@@ -384,13 +434,6 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     valueSchema.schemaType.asInstanceOf[SProduct[SimpleTestResult]].fields.map(_.name.encodedName) shouldBe List("MSG")
   }
 
-  it should "derive structurally even when a Schema for the class is in scope" in {
-    // A bare Schema is not an override (a Pickler is); a bare JsonValueCodec for a nested class is refused (below).
-    given givenSchemaForCc: Schema[FlatClass] = Schema.string[FlatClass]
-    Pickler.derived[FlatClass].toCodec.encode(FlatClass(1, "a")) shouldBe """{"fieldA":1,"fieldB":"a"}"""
-    Pickler.derived[FlatClass].schema.schemaType shouldBe a[SProduct[?]]
-  }
-
   it should "ignore a given Pickler for a subtype of a sealed hierarchy being derived" in {
     // it would write its own discriminator value, which the parent cannot read
     given Pickler[StatusBadRequest] = Pickler.derived[StatusBadRequest](using PicklerConfiguration.default.withFullDiscriminatorValues)
@@ -442,7 +485,8 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
   it should "refuse a given JsonValueCodec for a nested case class when no Pickler accompanies it" in {
     // jsoniter would honour the codec while the schema is still derived from the class -- exactly the drift the
     // single-expansion design exists to prevent. The user has to supply a Pickler, which carries both.
-    assertDoesNotCompile("""
+    scala.compiletime.testing
+      .typeCheckErrors("""
       given com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[SimpleTestResult] =
         new com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[SimpleTestResult] {
           def nullValue: SimpleTestResult = null
@@ -452,14 +496,43 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
         }
       Pickler.derived[ClassWithMap]
     """)
+      .map(_.message)
+      .mkString should include("Found a JsonValueCodec[sttp.tapir.json.pickler.CodecFixtures.SimpleTestResult]")
   }
 
   it should "refuse a given JsonValueCodec for the root type too" in {
     // `JsonCodecMaker.make[A]` never looks its own type up, so such a codec would be silently ignored.
-    assertDoesNotCompile("""
+    scala.compiletime.testing
+      .typeCheckErrors("""
       given com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[FlatClass] = null
       Pickler.derived[FlatClass]
     """)
+      .map(_.message)
+      .mkString should include("Found a JsonValueCodec[sttp.tapir.json.pickler.CodecFixtures.FlatClass]")
+  }
+
+  it should "refuse a given Schema for a nested or root case class when no Pickler accompanies it" in {
+    val nested = scala.compiletime.testing
+      .typeCheckErrors("""
+      given sttp.tapir.Schema[SimpleTestResult] = sttp.tapir.Schema.string
+      Pickler.derived[ClassWithMap]
+    """)
+      .map(_.message)
+      .mkString
+    nested should include("Found a Schema[sttp.tapir.json.pickler.CodecFixtures.SimpleTestResult]")
+    nested should include("Pickler.fromSchemaAndCodec")
+    scala.compiletime.testing
+      .typeCheckErrors("""
+      given sttp.tapir.Schema[FlatClass] = sttp.tapir.Schema.string
+      Pickler.derived[FlatClass]
+    """)
+      .map(_.message)
+      .mkString should include("Found a Schema[sttp.tapir.json.pickler.CodecFixtures.FlatClass]")
+  }
+
+  it should "not take tapir's automatic Schema derivation for a user's Schema" in {
+    import sttp.tapir.generic.auto.*
+    roundTrip(Pickler.derived[TopClass], TopClass("a", InnerClass(1)), """{"fieldA":"a","fieldB":{"fieldA11":1}}""")
   }
 
   behavior of "oneOfUsingField"
@@ -512,7 +585,10 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
   }
 
   it should "reject oneOfUsingField on a case class" in {
-    assertDoesNotCompile("""Pickler.oneOfUsingField[FlatClass, Int](_.fieldA, _.toString)(1 -> Pickler.derived[FlatClass])""")
+    scala.compiletime.testing
+      .typeCheckErrors("""Pickler.oneOfUsingField[FlatClass, Int](_.fieldA, _.toString)(1 -> Pickler.derived[FlatClass])""")
+      .map(_.message)
+      .mkString should include("Pickler.oneOfUsingField can only be used with a sealed hierarchy or enum")
   }
 
   it should "derive the children of oneOfUsingField under the outer configuration, whatever the mapped picklers were derived with" in {
@@ -670,6 +746,18 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     )
   }
 
+  it should "evaluate configuration functions containing if and match" in {
+    given PicklerConfiguration = PicklerConfiguration.default.withToEncodedName { n =>
+      if (n == "fieldA") "a"
+      else
+        n match {
+          case "fieldB" => "b"
+          case other    => other
+        }
+    }
+    roundTrip(Pickler.derived[FlatClass], FlatClass(1, "x"), """{"a":1,"b":"x"}""")
+  }
+
   it should "use a configuration defined as an inline given in an object compiled in the same run" in {
     import ConfigFixtures.inlineSnakeCase
     Pickler.derived[TopClass].toCodec.encode(TopClass("a", InnerClass(1))) shouldBe """{"field_a":"a","field_b":{"field_a11":1}}"""
@@ -719,6 +807,16 @@ object CodecFixtures {
   case class UserName(name: String) extends AnyVal
   case class ClassWithValues(id: UserId, name: UserName, age: Int)
   case class ClassWithScalaDefault(fieldA: String = "field-a-default", fieldB: String)
+  case class ClassWithSomeDefault(count: Option[Int] = Some(3), note: Option[String] = None, id: Int)
+  case class ClassWithNoneDefault(count: Option[Int] = None, note: Option[String], id: Int)
+  case class ClassWithListDefault(tags: List[String] = List("a"))
+  object EncodedNames { val computed: String = "computed" }
+  @encodedName(EncodedNames.computed) case class ComputedTypeName(a: Int)
+  sealed trait ComputedCaseEnum
+  @encodedName(EncodedNames.computed) case object ComputedCase extends ComputedCaseEnum
+  case object LiteralCase extends ComputedCaseEnum
+  sealed trait Named
+  @encodedName("first") @encodedName("second") case class NamedLeaf(a: Int) extends Named
 
   sealed trait ErrorCode
   case object ErrorNotFound extends ErrorCode

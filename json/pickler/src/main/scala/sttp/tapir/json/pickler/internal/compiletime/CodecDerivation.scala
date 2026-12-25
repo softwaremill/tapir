@@ -34,7 +34,10 @@ import sttp.tapir.json.pickler.internal.runtime.{CodecCombinators, LeafCodecs}
   * ==Knobs, and why each is set==
   *   - `transientEmpty(false)`: empty collections are written as `[]`.
   *   - `transientDefault(false)`: fields equal to their Scala default are still written.
-  *   - `transientNone`: from `PicklerConfiguration.transientNone`.
+  *   - `transientNone`: from `PicklerConfiguration.transientNone`, except for a class with an `Option` field whose default is not `None`
+  *     (see `productUnit`).
+  *   - `useDefaultForNullOrEmpty(false)`: a Scala default fills only a *missing* field; `null` in an `Option` field is `None` and `[]` an
+  *     empty collection, as they were written.
   *   - `requireDiscriminatorFirst(false)`: the discriminator may appear anywhere in the object.
   *   - `allowRecursiveTypes(true)`: recursion is handled by jsoniter's own `def`s; the schema uses `SRef`.
   *   - `alwaysEmitDiscriminator(true)` on case classes: a leaf written on its own carries its discriminator, so that a member of a sealed
@@ -60,6 +63,7 @@ private[pickler] trait CodecDerivation {
     lazy val MakerConfig: Type[CodecMakerConfig] = Type.of[CodecMakerConfig]
     lazy val StringT: Type[String] = Type.of[String]
     lazy val BooleanT: Type[Boolean] = Type.of[Boolean]
+    lazy val ListAnyT: Type[List[Any]] = Type.of[List[Any]]
     lazy val OptionStringT: Type[Option[String]] = Type.of[Option[String]]
     lazy val StringPF: Type[PartialFunction[String, String]] = Type.of[PartialFunction[String, String]]
     lazy val StringFn: Type[String => String] = Type.of[String => String]
@@ -110,14 +114,29 @@ private[pickler] trait CodecDerivation {
           import unit.tpe.Underlying as U
           m.updated[U](ref)
         }
-        val vals = all.zipWithIndex.map { case (unit, i) =>
+        // `implicit` because jsoniter finds codecs for nested types through an implicit search and nothing else; `lazy` so that mutually
+        // recursive codecs can refer to each other regardless of declaration order. All are declared before any is built, so that a
+        // hand-written combinator (`Either`) can name its sibling codecs directly.
+        val defs = all.zipWithIndex.map { case (unit, i) =>
           import unit.tpe.Underlying as U
-          implicit val CodecU: Type[JsonValueCodec[U]] = CTypes.CodecOf[U]
-          (s"codec$$${Type[U].shortName}$$$i", Type[JsonValueCodec[U]].asUntyped, (refs: List[UntypedExpr]) => unit.rhs(refsByType(refs)))
+          new CodecDef[U](unit, s"codec$$${Type[U].shortName}$$$i")
         }
-        implicitLazyVals[JsonValueCodec[A]](vals)(refs => refs.last.asTyped[JsonValueCodec[A]])
+        val declared = defs.foldLeft(ValDefsCache.empty)((cache, codec) => codec.declare(cache))
+        val refs = defs.map(_.ref(declared))
+        val built = defs.foldLeft(declared)((cache, codec) => codec.build(cache, refsByType(refs)))
+        built.toValDefs.use(_ => refs.last.asTyped[JsonValueCodec[A]])
       }
     }
+
+  private final class CodecDef[U: Type](unit: CodecVal, name: String) {
+    private implicit val CodecU: Type[JsonValueCodec[U]] = CTypes.CodecOf[U]
+    private val builder = ValDefBuilder.ofLazy[JsonValueCodec[U]](name).asImplicit
+
+    def declare(cache: ValDefsCache): ValDefsCache = builder.forwardDeclare(cache, name)
+    def ref(cache: ValDefsCache): UntypedExpr = cache.get0Ary[JsonValueCodec[U]](name).get.asUntyped
+    def build(cache: ValDefsCache, refs: CodecRefs): ValDefsCache =
+      builder.buildCachedWith(cache, name)(_ => unit.rhs(refs).asTyped[JsonValueCodec[U]])
+  }
 
   private def makeExpr[A: Type](config: Expr[CodecMakerConfig]): Expr[JsonValueCodec[A]] = {
     implicit val CodecA: Type[JsonValueCodec[A]] = CTypes.CodecOf[A]
@@ -144,10 +163,13 @@ private[pickler] trait CodecDerivation {
     */
   private def codecValFor[A: Type](shape: Shape[A], env: DerivationEnv, isRoot: Boolean): MIO[List[CodecVal]] =
     shape match {
-      case Shape.JavaBigDecimal()       => MIO.pure(List(javaBigDecimalVal[A]))
-      case Shape.JavaBigInteger()       => MIO.pure(List(javaBigIntegerVal[A]))
-      case Shape.RfcDateTime()          => MIO.pure(List(rfcDateTimeVal[A]))
-      case Shape.Product(_, params)     => productConfig[A](params, env).map(cfg => List(makeUnit[A](cfg)))
+      case Shape.JavaBigDecimal() => MIO.pure(List(javaBigDecimalVal[A]))
+      case Shape.JavaBigInteger() => MIO.pure(List(javaBigIntegerVal[A]))
+      case Shape.RfcDateTime()    => MIO.pure(List(rfcDateTimeVal[A]))
+      // jsoniter's `make` cannot type-check the case of an enum with parameters (`RichColor.Cyan.type`) on its own. Only the root: as a
+      // leaf of a hierarchy, its codec would be found by the hierarchy's `make`, which writes the discriminator itself.
+      case Shape.Singleton() if isRoot  => MIO.pure(List(singletonVal[A]))
+      case Shape.Product(_, params)     => productConfig[A](params, env).map(cfg => List(productUnit[A](params, cfg, env.config)))
       case Shape.Enumeration(_, leaves) => hierarchyConfig[A](leaves, asEnumeration = true, env).map(cfg => List(makeUnit[A](cfg)))
       case Shape.Coproduct(_, leaves)   => hierarchyConfig[A](leaves, asEnumeration = false, env).map(cfg => List(makeUnit[A](cfg)))
       case Shape.EitherOf(l, r)         => MIO.pure(List(eitherUnit[A](l, r, env.config)))
@@ -178,6 +200,12 @@ private[pickler] trait CodecDerivation {
       if (Type[A] =:= OffsetDateTimeT) Expr.quote(LeafCodecs.offsetDateTime).asUntyped
       else Expr.quote(LeafCodecs.zonedDateTime).asUntyped
     CodecVal.const(Type[A].as_??, codec)
+  }
+
+  private def singletonVal[A: Type]: CodecVal = {
+    implicit val CodecA: Type[JsonValueCodec[A]] = CTypes.CodecOf[A]
+    val value = SingletonValue.parse[A].toEither.toOption.get.singletonExpr
+    CodecVal.const(Type[A].as_??, Expr.quote(CodecCombinators.singleton[A](Expr.splice(value))).asUntyped)
   }
 
   /** The codec of a sibling type: its val in the block when it has one, otherwise an inline `make` under the base config (primitives,
@@ -285,24 +313,70 @@ private[pickler] trait CodecDerivation {
   // Per-type configuration
   // -----------------------------------------------------------------------------------------------------------------
 
+  /** A case class's `make`, under `transientNone` unless an `Option` field's default is not `None`.
+    *
+    * jsoniter fills a missing field with its Scala default, so with `transientNone` a `None` in a field defaulting to `Some(3)` would be
+    * read back as `Some(3)`. Such a class writes its `None`s as `null` instead, which jsoniter reads as `None` (a field's default only
+    * replaces a *missing* `Option` field). jsoniter's `transientNone` is per `make`, hence per class, not per field.
+    *
+    * Whether the defaults are `None` is decided here when they can be evaluated at compile time (a class from a dependency), and at runtime
+    * otherwise: the default of a class compiled together with the derivation can't be evaluated here, so both `make`s are emitted.
+    */
+  private def productUnit[A: Type](
+      params: List[(String, Parameter)],
+      configFor: Boolean => Expr[CodecMakerConfig],
+      config: PicklerConfiguration
+  ): CodecVal = {
+    val optionDefaults =
+      if (!config.transientNone) Nil
+      else
+        params.flatMap { case (_, param) =>
+          import param.tpe.Underlying as Field
+          if (param.hasDefault && Type[Field] <:< ShapeTypes.OptionAnyT) scalaDefaultExpr(param).toList else Nil
+        }
+    val evaluated = optionDefaults.map(_.semiEval.toOption)
+    if (optionDefaults.isEmpty) makeUnit[A](configFor(config.transientNone))
+    else if (evaluated.forall(_.isDefined)) makeUnit[A](configFor(evaluated.forall(_.contains(None))))
+    else {
+      implicit val CodecA: Type[JsonValueCodec[A]] = CTypes.CodecOf[A]
+      implicit val AnyT: Type[Any] = ShapeTypes.AnyT
+      implicit val ListAnyT: Type[List[Any]] = CTypes.ListAnyT
+      val defaults = optionDefaults.foldRight(Expr.quote(List.empty[Any])) { (default, tail) =>
+        Expr.quote(Expr.splice(default) :: Expr.splice(tail))
+      }
+      val omittingNone = makeExpr[A](configFor(true))
+      val writingNull = makeExpr[A](configFor(false))
+      CodecVal.const(
+        Type[A].as_??,
+        Expr
+          .quote(if (CodecCombinators.allNone(Expr.splice(defaults))) Expr.splice(omittingNone) else Expr.splice(writingNull))
+          .asUntyped
+      )
+    }
+  }
+
   /** The knobs every `make` gets. Non-structural roots (primitives, collections, `Option`, `Map`) need nothing more; jsoniter derives them
     * directly.
     */
-  private def baseConfig(config: PicklerConfiguration): Expr[CodecMakerConfig] = {
+  private def baseConfig(config: PicklerConfiguration): Expr[CodecMakerConfig] = baseConfig(config.transientNone)
+
+  private def baseConfig(transientNone: Boolean): Expr[CodecMakerConfig] = {
     implicit val ConfigT: Type[CodecMakerConfig] = CTypes.MakerConfig
     implicit val BooleanT: Type[Boolean] = CTypes.BooleanT
-    val transientNone = Expr(config.transientNone)
+    val transientNoneExpr = Expr(transientNone)
     Expr.quote {
       CodecMakerConfig
         .withTransientEmpty(false)
         .withTransientDefault(false)
-        .withTransientNone(Expr.splice(transientNone))
+        .withTransientNone(Expr.splice(transientNoneExpr))
+        .withUseDefaultForNullOrEmpty(false)
         .withRequireDiscriminatorFirst(false)
         .withAllowRecursiveTypes(true)
     }
   }
 
-  private def productConfig[A: Type](params: List[(String, Parameter)], env: DerivationEnv): MIO[Expr[CodecMakerConfig]] = {
+  /** The configuration of a case class's `make`, given its `transientNone` (see [[productUnit]]). */
+  private def productConfig[A: Type](params: List[(String, Parameter)], env: DerivationEnv): MIO[Boolean => Expr[CodecMakerConfig]] = {
     val config = env.config
     implicit val ConfigT: Type[CodecMakerConfig] = CTypes.MakerConfig
     implicit val StringT: Type[String] = CTypes.StringT
@@ -321,20 +395,22 @@ private[pickler] trait CodecDerivation {
       // stand-alone leaf codec can ever be asked about.
       val discriminator = Expr(Option(config.discriminator))
       val leafMapper = stringFunction(List(jsoniterLeafName[A] -> ownTag))
-      val withoutFields = Expr.quote {
-        Expr
-          .splice(baseConfig(config))
-          .withDiscriminatorFieldName(Expr.splice(discriminator))
-          .withAdtLeafClassNameMapper(Expr.splice(leafMapper))
-          .withAlwaysEmitDiscriminator(true)
-      }
-      val result =
+      def result(transientNone: Boolean): Expr[CodecMakerConfig] = {
+        val withoutFields = Expr.quote {
+          Expr
+            .splice(baseConfig(transientNone))
+            .withDiscriminatorFieldName(Expr.splice(discriminator))
+            .withAdtLeafClassNameMapper(Expr.splice(leafMapper))
+            .withAlwaysEmitDiscriminator(true)
+        }
         if (pairs.isEmpty) withoutFields
         else {
           val fieldMapper = stringPartialFunction(pairs)
           Expr.quote(Expr.splice(withoutFields).withFieldNameMapper(Expr.splice(fieldMapper)))
         }
-      Log.info(s"${Type[A].prettyPrint}: field renames ${pairs.mkString("{", ", ", "}")}") >> MIO.pure(result)
+      }
+      Log.info(s"${Type[A].prettyPrint}: field renames ${pairs.mkString("{", ", ", "}")}") >>
+        MIO.pure((transientNone: Boolean) => result(transientNone))
     }
   }
 

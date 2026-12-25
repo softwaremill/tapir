@@ -1,7 +1,6 @@
 package sttp.tapir.json.pickler.internal.compiletime
 
 import hearth.MacroCommons
-import hearth.fp.data.NonEmptyList
 import hearth.fp.effect.*
 import hearth.fp.instances.*
 import hearth.fp.syntax.*
@@ -143,18 +142,25 @@ private[pickler] trait SchemaDerivation {
     * `Schema[Option[A]]` would make the *compiler* search for `Schema[A]`, out of our control. `summonExprIgnoring` would not help with the
     * latter: on Scala 3, an ignored implicit is still a candidate for the implicit parameters of the one found.
     *
-    * The cost is that a user-supplied `given Schema[MyCaseClass]` does not override structural derivation: overriding is done by supplying
-    * a `Pickler`, not a `Schema`, so that the codec follows suit.
+    * The cost is that a user-supplied `given Schema[MyCaseClass]` cannot override structural derivation: overriding is done by supplying a
+    * `Pickler`, not a `Schema`, so that the codec follows suit. Such a schema is reported instead ([[rejectBareSchema]]).
     */
   private def deriveStructuralSchema[A: SchemaCtx]: MIO[Expr[Schema[A]]] = {
     val shape = classify[A]
-    Log.info(s"${Type[A].prettyPrint} classified as ${shape.getClass.getSimpleName}") >> (shape match {
+    val named = shape match {
+      case Shape.Enumeration(_, leaves)                                        => Type[A].as_?? :: leafTypes(leaves)
+      case _: Shape.Singleton[?] | _: Shape.Product[?] | _: Shape.Coproduct[?] => List(Type[A].as_??)
+      case _                                                                   => Nil
+    }
+    Log.info(s"${Type[A].prettyPrint} classified as ${shape.getClass.getSimpleName}") >> rejectNonLiteralTypeEncodedNames(
+      named
+    ) >> (shape match {
       case Shape.BuiltInScalar() | Shape.JavaBigDecimal() | Shape.JavaBigInteger() | Shape.RfcDateTime() | Shape.Opaque() =>
         useImplicitSchema[A]
       // tapir core declares no `Schema[Char]`, but jsoniter writes a `Char` as a one-character string. Supplying the
       // matching `SString` here is what keeps the schema and the codec in agreement.
       case Shape.CharScalar()           => MIO.pure(Expr.quote(SchemaUtils.stringLikeSchema[A]))
-      case Shape.ValueClass(inner)      => deriveValueClassSchema[A](inner)
+      case Shape.ValueClass(inner)      => rejectBareSchema[A] >> deriveValueClassSchema[A](inner)
       case Shape.OptionOf(element)      => deriveOptionSchema[A](element)
       case Shape.NestedOption(inner, _) => deriveOptionSchema[A](inner)
       case Shape.EitherOf(left, right)  => deriveEitherSchema[A](left, right)
@@ -163,11 +169,43 @@ private[pickler] trait SchemaDerivation {
       case Shape.Collection(element)    => deriveCollectionSchema[A](element)
       case Shape.Tuple()                => fail(PicklerDerivationError.tupleNotSupported(Type[A].plainPrint, sctx.path))
       case Shape.NoJsoniterCodec()      => fail(PicklerDerivationError.noJsoniterCodec(Type[A].plainPrint, sctx.path))
-      case Shape.Singleton()            => guardingRecursion[A, Expr[Schema[A]]](deriveSingletonSchema[A])
-      case Shape.Product(_, params)     => guardingRecursion[A, Expr[Schema[A]]](deriveCaseClassSchema[A](params))
-      case Shape.Enumeration(_, leaves) => guardingRecursion[A, Expr[Schema[A]]](deriveStringEnumSchema[A](leaves))
-      case Shape.Coproduct(_, leaves)   => guardingRecursion[A, Expr[Schema[A]]](deriveCoproductSchema[A](leaves))
+      case Shape.Singleton()            => rejectBareSchema[A] >> guardingRecursion[A, Expr[Schema[A]]](deriveSingletonSchema[A])
+      case Shape.Product(_, params)     =>
+        rejectBareSchema[A] >> guardingRecursion[A, Expr[Schema[A]]](deriveCaseClassSchema[A](params))
+      case Shape.Enumeration(_, leaves) =>
+        rejectBareSchema[A] >> guardingRecursion[A, Expr[Schema[A]]](deriveStringEnumSchema[A](leaves))
+      case Shape.Coproduct(_, leaves) =>
+        rejectBareSchema[A] >> guardingRecursion[A, Expr[Schema[A]]](deriveCoproductSchema[A](leaves))
     })
+  }
+
+  /** The leaves of an enumeration have no schema of their own, so their names are checked with the enumeration's. */
+  private def rejectNonLiteralTypeEncodedNames(types: List[??]): MIO[Unit] =
+    types.parTraverse { tpe =>
+      import tpe.Underlying as T
+      nonLiteralTypeEncodedName[T] match {
+        case Some(annotation) =>
+          fail(
+            PicklerDerivationError.invalidAnnotation(s"@encodedName on ${Type[T].plainPrint} must be a string literal (got: $annotation)")
+          )
+        case None => MIO.void
+      }
+    }.void
+
+  private lazy val tapirSchemaDerivation: List[UntypedMethod] =
+    UntypedType.fromTyped(using Type.of[Schema.type]).unsortedMethodsNamed("derivedSchema")
+
+  /** A `given Schema[A]` with no `given Pickler[A]`, for a type whose schema is derived from its structure, is refused.
+    *
+    * It would be silently ignored, and honouring it would let the documentation drift from the JSON, which the codec half still writes from
+    * the structure: a `Pickler[A]` carries both halves. `Schema.derivedSchema` (tapir's `generic.auto`) is not a user's schema.
+    */
+  private def rejectBareSchema[A: SchemaCtx]: MIO[Unit] = {
+    implicit val SchemaA: Type[Schema[A]] = STypes.SchemaOf[A]
+    Expr.summoning[Schema[A]].ignoring(tapirSchemaDerivation*).resolveAsOption match {
+      case Some(schema) => fail(PicklerDerivationError.schemaWithoutPickler(Type[A].plainPrint, schema.plainPrint))
+      case None         => MIO.void
+    }
   }
 
   private def useImplicitSchema[A: SchemaCtx]: MIO[Expr[Schema[A]]] = {
@@ -297,12 +335,12 @@ private[pickler] trait SchemaDerivation {
 
     val scalaName = Expr(fieldName)
     val index = Expr(param.index)
-    val annotations = collectAnnotationsExpr(allParamAnnotations[A](param, fieldName))
+    val annotations = collectAnnotationsExpr(allParamAnnotations[A](param))
     val scalaDefault = scalaDefaultExpr(param).fold(Expr.quote(Option.empty[Any]))(d => Expr.quote(Some(Expr.splice(d))))
 
     encodedFieldName[A](param, fieldName, sctx.env.config) match {
-      case Left(error)                                                                => fail(error)
-      case Right(_) if !param.hasDefault && hasDefaultAnnotation[A](param, fieldName) =>
+      case Left(error)                                                     => fail(error)
+      case Right(_) if !param.hasDefault && hasDefaultAnnotation[A](param) =>
         fail(
           PicklerDerivationError.invalidAnnotation(
             s"@default on field '$fieldName' of ${Type[A].plainPrint} requires a Scala default value"
@@ -323,17 +361,6 @@ private[pickler] trait SchemaDerivation {
           }
         }
     }
-  }
-
-  /** A call to the Scala default of a constructor parameter, if it has one. */
-  private def scalaDefaultExpr(param: Parameter): Option[Expr[Any]] = {
-    implicit val AnyT: Type[Any] = STypes.AnyT
-    def call(method: Method): Option[UntypedExpr] = method match {
-      case result: Method.Result[?]   => result.build().toOption.map(_.asUntyped)
-      case values: Method.ApplyValues => call(values(Map.empty))
-      case _                          => None
-    }
-    param.defaultValue.flatMap(call).map(_.asTyped[Any])
   }
 
   /** A sealed hierarchy with at least one non-singleton leaf: a discriminated coproduct over the **leaves** (`Shape.Coproduct`), each leaf
@@ -385,25 +412,29 @@ private[pickler] trait SchemaDerivation {
   }
 
   /** `(value: A) => value match { case _: Leaf0 => 0; case _: Leaf1 => 1; ... }`, the dispatch behind `SCoproduct.subtypeSchema` (and hence
-    * `Schema.applyValidation`). A type-test match is the only dispatch that handles parameterless Scala 3 enum cases (all one runtime
-    * class, so matched by value) and nested classes alike. The cases are built over the leaves directly rather than with `Enum.matchOn`,
-    * which keys children by simple name and would drop one of two same-named leaves.
+    * `Schema.applyValidation`), built from the same leaf cases as [[TypeShape.leavesOf]].
     */
   private def subtypeIndexExpr[A: Type](leaves: List[(String, ??<:[A])]): MIO[Expr[A => Int]] = {
     implicit val IntT: Type[Int] = STypes.IntT
 
-    def leafCase[Leaf: Type](index: Int): MatchCase[Expr[Int]] = {
-      val matched =
-        if (Type.isVal[Leaf] && !Type.isObject[Leaf]) Expr.singletonOf[Leaf].fold(MatchCase.typeMatch[Leaf]())(MatchCase.eqValue[Leaf](_))
-        else MatchCase.typeMatch[Leaf]()
-      matched.map(_ => Expr(index))
+    def indexOf(leaf: ??<:[A]): Int = leaves.indexWhere { case (_, known) =>
+      import known.Underlying as Known, leaf.Underlying as Leaf
+      Type[Known] =:= Type[Leaf]
     }
 
-    val cases = leaves.zipWithIndex.map { case ((_, leaf), index) => import leaf.Underlying as Leaf; leafCase[Leaf](index) }
-    LambdaBuilder
-      .of1[A]("value")
-      .traverse(value => MIO.pure(NonEmptyList.fromList(cases).fold(Expr(-1))(value.matchOn[Int](_))))
-      .map(_.build[Int])
+    Enum.parse[A].toOption match {
+      case None    => MIO.pure(Expr.quote((_: A) => -1))
+      case Some(e) =>
+        LambdaBuilder
+          .of1[A]("value")
+          .traverse { value =>
+            e.matchOn[MIO, Int](value, leafCases(e)) {
+              case Enum.Matched.Subtype(matched, _) => MIO.pure(Expr(indexOf(matched.tpe)))
+              case Enum.Matched.Group(_, _)         => MIO.pure(Expr(-1))
+            }.map(_.getOrElse(Expr(-1)))
+          }
+          .map(_.build[Int])
+    }
   }
 
   /** An all-singleton hierarchy (`Shape.Enumeration`): `SString` plus a `Validator.enumeration` of the singleton values — the schema
