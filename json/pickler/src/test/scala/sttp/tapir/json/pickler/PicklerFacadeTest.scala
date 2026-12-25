@@ -114,6 +114,14 @@ class PicklerFacadeTest extends AnyFlatSpec with Matchers {
     Pickler.derived[VariantA.type].schema.schemaType shouldBe SProduct[VariantA.type](Nil)
   }
 
+  it should "derive a case of an enum with parameters on its own, as an empty object" in {
+    val pickler = Pickler.derived[RichColorEnum.Cyan.type]
+    pickler.toCodec.encode(RichColorEnum.Cyan) shouldBe "{}"
+    pickler.toCodec.decode("""{"ignored":1}""") shouldBe Value(RichColorEnum.Cyan)
+    pickler.toCodec.decode("1") shouldBe a[DecodeResult.Error]
+    pickler.schema.schemaType shouldBe SProduct[RichColorEnum.Cyan.type](Nil)
+  }
+
   behavior of "picklerForMap"
 
   it should "derive picklers for Map with non-String key" in {

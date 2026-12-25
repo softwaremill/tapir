@@ -166,6 +166,9 @@ private[pickler] trait CodecDerivation {
       case Shape.JavaBigDecimal()       => MIO.pure(List(javaBigDecimalVal[A]))
       case Shape.JavaBigInteger()       => MIO.pure(List(javaBigIntegerVal[A]))
       case Shape.RfcDateTime()          => MIO.pure(List(rfcDateTimeVal[A]))
+      // jsoniter's `make` cannot type-check the case of an enum with parameters (`RichColor.Cyan.type`) on its own. Only the root: as a
+      // leaf of a hierarchy, its codec would be found by the hierarchy's `make`, which writes the discriminator itself.
+      case Shape.Singleton() if isRoot => MIO.pure(List(singletonVal[A]))
       case Shape.Product(_, params)     => productConfig[A](params, env).map(cfg => List(productUnit[A](params, cfg, env.config)))
       case Shape.Enumeration(_, leaves) => hierarchyConfig[A](leaves, asEnumeration = true, env).map(cfg => List(makeUnit[A](cfg)))
       case Shape.Coproduct(_, leaves)   => hierarchyConfig[A](leaves, asEnumeration = false, env).map(cfg => List(makeUnit[A](cfg)))
@@ -197,6 +200,12 @@ private[pickler] trait CodecDerivation {
       if (Type[A] =:= OffsetDateTimeT) Expr.quote(LeafCodecs.offsetDateTime).asUntyped
       else Expr.quote(LeafCodecs.zonedDateTime).asUntyped
     CodecVal.const(Type[A].as_??, codec)
+  }
+
+  private def singletonVal[A: Type]: CodecVal = {
+    implicit val CodecA: Type[JsonValueCodec[A]] = CTypes.CodecOf[A]
+    val value = SingletonValue.parse[A].toEither.toOption.get.singletonExpr
+    CodecVal.const(Type[A].as_??, Expr.quote(CodecCombinators.singleton[A](Expr.splice(value))).asUntyped)
   }
 
   /** The codec of a sibling type: its val in the block when it has one, otherwise an inline `make` under the base config (primitives,

@@ -146,6 +146,23 @@ object CodecCombinators {
       }
     }
 
+  /** A singleton on its own, as an object without fields: what its schema (an `SProduct` without fields) documents. The fields of a read
+    * object are skipped, as jsoniter does for unknown fields.
+    */
+  def singleton[T](value: T): JsonValueCodec[T] = new JsonValueCodec[T] {
+    def nullValue: T = null.asInstanceOf[T]
+    def decodeValue(in: JsonReader, default: T): T =
+      if (in.isNextToken('{')) {
+        in.rollbackToken()
+        in.skip()
+        value
+      } else in.readNullOrTokenError(default, '{')
+    def encodeValue(x: T, out: JsonWriter): Unit = {
+      out.writeObjectStart()
+      out.writeObjectEnd()
+    }
+  }
+
   /** Whether every value is `None`: the `Option` defaults of a case class, which decide how its `None`s are written. */
   def allNone(defaults: List[Any]): Boolean = defaults.forall(_ == None)
 
