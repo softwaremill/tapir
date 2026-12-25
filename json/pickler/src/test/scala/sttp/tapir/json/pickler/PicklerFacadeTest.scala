@@ -156,7 +156,9 @@ class PicklerFacadeTest extends AnyFlatSpec with Matchers {
   }
 
   it should "still require picklerForMap for a non-String key in structural derivation" in {
-    assertDoesNotCompile("""Pickler.derived[ClassWithMapCustomKey]""")
+    typeCheckErrors("""Pickler.derived[ClassWithMapCustomKey]""").map(_.message).mkString should include(
+      "Cannot derive Pickler for a Map with non-String keys (java.util.UUID)"
+    )
   }
 
   behavior of "asOption / asIterable / asArray"

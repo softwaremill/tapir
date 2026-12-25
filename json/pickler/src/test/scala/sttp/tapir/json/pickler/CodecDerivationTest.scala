@@ -484,7 +484,7 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
   it should "refuse a given JsonValueCodec for a nested case class when no Pickler accompanies it" in {
     // jsoniter would honour the codec while the schema is still derived from the class -- exactly the drift the
     // single-expansion design exists to prevent. The user has to supply a Pickler, which carries both.
-    assertDoesNotCompile("""
+    scala.compiletime.testing.typeCheckErrors("""
       given com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[SimpleTestResult] =
         new com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[SimpleTestResult] {
           def nullValue: SimpleTestResult = null
@@ -493,15 +493,15 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
           def encodeValue(x: SimpleTestResult, out: com.github.plokhotnyuk.jsoniter_scala.core.JsonWriter): Unit = out.writeVal(x.msg)
         }
       Pickler.derived[ClassWithMap]
-    """)
+    """).map(_.message).mkString should include("Found a JsonValueCodec[sttp.tapir.json.pickler.CodecFixtures.SimpleTestResult]")
   }
 
   it should "refuse a given JsonValueCodec for the root type too" in {
     // `JsonCodecMaker.make[A]` never looks its own type up, so such a codec would be silently ignored.
-    assertDoesNotCompile("""
+    scala.compiletime.testing.typeCheckErrors("""
       given com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[FlatClass] = null
       Pickler.derived[FlatClass]
-    """)
+    """).map(_.message).mkString should include("Found a JsonValueCodec[sttp.tapir.json.pickler.CodecFixtures.FlatClass]")
   }
 
   it should "refuse a given Schema for a nested or root case class when no Pickler accompanies it" in {
@@ -572,7 +572,10 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
   }
 
   it should "reject oneOfUsingField on a case class" in {
-    assertDoesNotCompile("""Pickler.oneOfUsingField[FlatClass, Int](_.fieldA, _.toString)(1 -> Pickler.derived[FlatClass])""")
+    scala.compiletime.testing
+      .typeCheckErrors("""Pickler.oneOfUsingField[FlatClass, Int](_.fieldA, _.toString)(1 -> Pickler.derived[FlatClass])""")
+      .map(_.message)
+      .mkString should include("Pickler.oneOfUsingField can only be used with a sealed hierarchy or enum")
   }
 
   it should "derive the children of oneOfUsingField under the outer configuration, whatever the mapped picklers were derived with" in {
