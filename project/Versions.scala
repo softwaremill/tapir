@@ -18,7 +18,7 @@ object Versions {
   val pekkoStreams = "1.7.1"
   val swaggerUi = "5.33.2"
   val upickle = "4.4.3"
-  val hearth = "0.4.7-107-g11136d79-SNAPSHOT"
+  val hearth = "0.4.7-112-ga1e62386-SNAPSHOT"
   val playJson = "3.0.1"
   val play29Json = "3.0.6"
   val finatra = "24.2.0"

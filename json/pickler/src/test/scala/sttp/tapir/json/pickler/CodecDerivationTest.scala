@@ -264,7 +264,7 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
 
   it should "apply a custom discriminator value function, in the JSON and in the schema" in {
     given PicklerConfiguration =
-      PicklerConfiguration.default.withToDiscriminatorValue(n => n.fullName.substring(n.fullName.lastIndexOf(".") + 1).toLowerCase)
+      PicklerConfiguration.default.withToDiscriminatorValue(_.fullName.split('.').last.toLowerCase)
     val pickler = Pickler.derived[MyCaseClass]
     roundTrip(
       pickler,
