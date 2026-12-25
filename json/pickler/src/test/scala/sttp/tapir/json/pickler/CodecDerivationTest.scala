@@ -420,13 +420,6 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     valueSchema.schemaType.asInstanceOf[SProduct[SimpleTestResult]].fields.map(_.name.encodedName) shouldBe List("MSG")
   }
 
-  it should "derive structurally even when a Schema for the class is in scope" in {
-    // A bare Schema is not an override (a Pickler is); a bare JsonValueCodec for a nested class is refused (below).
-    given givenSchemaForCc: Schema[FlatClass] = Schema.string[FlatClass]
-    Pickler.derived[FlatClass].toCodec.encode(FlatClass(1, "a")) shouldBe """{"fieldA":1,"fieldB":"a"}"""
-    Pickler.derived[FlatClass].schema.schemaType shouldBe a[SProduct[?]]
-  }
-
   it should "ignore a given Pickler for a subtype of a sealed hierarchy being derived" in {
     // it would write its own discriminator value, which the parent cannot read
     given Pickler[StatusBadRequest] = Pickler.derived[StatusBadRequest](using PicklerConfiguration.default.withFullDiscriminatorValues)
@@ -496,6 +489,24 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
       given com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[FlatClass] = null
       Pickler.derived[FlatClass]
     """)
+  }
+
+  it should "refuse a given Schema for a nested or root case class when no Pickler accompanies it" in {
+    val nested = scala.compiletime.testing.typeCheckErrors("""
+      given sttp.tapir.Schema[SimpleTestResult] = sttp.tapir.Schema.string
+      Pickler.derived[ClassWithMap]
+    """).map(_.message).mkString
+    nested should include("Found a Schema[sttp.tapir.json.pickler.CodecFixtures.SimpleTestResult]")
+    nested should include("Pickler.fromSchemaAndCodec")
+    scala.compiletime.testing.typeCheckErrors("""
+      given sttp.tapir.Schema[FlatClass] = sttp.tapir.Schema.string
+      Pickler.derived[FlatClass]
+    """).map(_.message).mkString should include("Found a Schema[sttp.tapir.json.pickler.CodecFixtures.FlatClass]")
+  }
+
+  it should "not take tapir's automatic Schema derivation for a user's Schema" in {
+    import sttp.tapir.generic.auto.*
+    roundTrip(Pickler.derived[TopClass], TopClass("a", InnerClass(1)), """{"fieldA":"a","fieldB":{"fieldA11":1}}""")
   }
 
   behavior of "oneOfUsingField"

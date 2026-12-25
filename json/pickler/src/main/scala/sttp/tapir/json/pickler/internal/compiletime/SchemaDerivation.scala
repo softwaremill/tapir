@@ -142,8 +142,8 @@ private[pickler] trait SchemaDerivation {
     * `Schema[Option[A]]` would make the *compiler* search for `Schema[A]`, out of our control. `summonExprIgnoring` would not help with the
     * latter: on Scala 3, an ignored implicit is still a candidate for the implicit parameters of the one found.
     *
-    * The cost is that a user-supplied `given Schema[MyCaseClass]` does not override structural derivation: overriding is done by supplying
-    * a `Pickler`, not a `Schema`, so that the codec follows suit.
+    * The cost is that a user-supplied `given Schema[MyCaseClass]` cannot override structural derivation: overriding is done by supplying a
+    * `Pickler`, not a `Schema`, so that the codec follows suit. Such a schema is reported instead ([[rejectBareSchema]]).
     */
   private def deriveStructuralSchema[A: SchemaCtx]: MIO[Expr[Schema[A]]] = {
     val shape = classify[A]
@@ -153,7 +153,7 @@ private[pickler] trait SchemaDerivation {
       // tapir core declares no `Schema[Char]`, but jsoniter writes a `Char` as a one-character string. Supplying the
       // matching `SString` here is what keeps the schema and the codec in agreement.
       case Shape.CharScalar()           => MIO.pure(Expr.quote(SchemaUtils.stringLikeSchema[A]))
-      case Shape.ValueClass(inner)      => deriveValueClassSchema[A](inner)
+      case Shape.ValueClass(inner)      => rejectBareSchema[A] >> deriveValueClassSchema[A](inner)
       case Shape.OptionOf(element)      => deriveOptionSchema[A](element)
       case Shape.NestedOption(inner, _) => deriveOptionSchema[A](inner)
       case Shape.EitherOf(left, right)  => deriveEitherSchema[A](left, right)
@@ -162,11 +162,30 @@ private[pickler] trait SchemaDerivation {
       case Shape.Collection(element)    => deriveCollectionSchema[A](element)
       case Shape.Tuple()                => fail(PicklerDerivationError.tupleNotSupported(Type[A].plainPrint, sctx.path))
       case Shape.NoJsoniterCodec()      => fail(PicklerDerivationError.noJsoniterCodec(Type[A].plainPrint, sctx.path))
-      case Shape.Singleton()            => guardingRecursion[A, Expr[Schema[A]]](deriveSingletonSchema[A])
-      case Shape.Product(_, params)     => guardingRecursion[A, Expr[Schema[A]]](deriveCaseClassSchema[A](params))
-      case Shape.Enumeration(_, leaves) => guardingRecursion[A, Expr[Schema[A]]](deriveStringEnumSchema[A](leaves))
-      case Shape.Coproduct(_, leaves)   => guardingRecursion[A, Expr[Schema[A]]](deriveCoproductSchema[A](leaves))
+      case Shape.Singleton()            => rejectBareSchema[A] >> guardingRecursion[A, Expr[Schema[A]]](deriveSingletonSchema[A])
+      case Shape.Product(_, params)     =>
+        rejectBareSchema[A] >> guardingRecursion[A, Expr[Schema[A]]](deriveCaseClassSchema[A](params))
+      case Shape.Enumeration(_, leaves) =>
+        rejectBareSchema[A] >> guardingRecursion[A, Expr[Schema[A]]](deriveStringEnumSchema[A](leaves))
+      case Shape.Coproduct(_, leaves) =>
+        rejectBareSchema[A] >> guardingRecursion[A, Expr[Schema[A]]](deriveCoproductSchema[A](leaves))
     })
+  }
+
+  private lazy val tapirSchemaDerivation: List[UntypedMethod] =
+    UntypedType.fromTyped(using Type.of[Schema.type]).unsortedMethodsNamed("derivedSchema")
+
+  /** A `given Schema[A]` with no `given Pickler[A]`, for a type whose schema is derived from its structure, is refused.
+    *
+    * It would be silently ignored, and honouring it would let the documentation drift from the JSON, which the codec half still writes
+    * from the structure: a `Pickler[A]` carries both halves. `Schema.derivedSchema` (tapir's `generic.auto`) is not a user's schema.
+    */
+  private def rejectBareSchema[A: SchemaCtx]: MIO[Unit] = {
+    implicit val SchemaA: Type[Schema[A]] = STypes.SchemaOf[A]
+    Expr.summoning[Schema[A]].ignoring(tapirSchemaDerivation*).resolveAsOption match {
+      case Some(schema) => fail(PicklerDerivationError.schemaWithoutPickler(Type[A].plainPrint, schema.plainPrint))
+      case None         => MIO.void
+    }
   }
 
   private def useImplicitSchema[A: SchemaCtx]: MIO[Expr[Schema[A]]] = {

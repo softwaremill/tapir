@@ -89,6 +89,14 @@ private[pickler] object PicklerDerivationError {
        |could disagree. Provide a `given Pickler[$typeName]` instead (it carries both), or remove the codec.""".stripMargin
   )
 
+  /** The schema of a type derived from its structure cannot be replaced on its own: the codec would still write the structure. */
+  def schemaWithoutPickler(typeName: String, schemaExpr: String): PicklerDerivationError = PicklerDerivationError(
+    s"""Found a Schema[$typeName] in scope ($schemaExpr), but no Pickler[$typeName].
+       |The Schema would not be used: $typeName is documented from its structure, as the codec writes it. To customise the
+       |documentation, use annotations (e.g. @description), or provide a `given Pickler[$typeName]` built with
+       |Pickler.fromSchemaAndCodec, which carries both halves. Otherwise remove the Schema.""".stripMargin
+  )
+
   /** jsoniter writes a tuple as a JSON array while tapir has no array-of-heterogeneous-elements schema (a case-class reading would document
     * an object with `_1`, `_2`, ... fields), so no agreeing pair exists.
     */

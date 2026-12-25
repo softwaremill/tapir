@@ -299,7 +299,7 @@ case class Meeting(tz: TimeZone)
 val pMeeting = Pickler.derived[Meeting] // {"tz":"UTC"}
 ```
 
-Note that a bare `given JsonValueCodec[X]` for a case class or sealed hierarchy `X`, without a `Pickler[X]`, is rejected at compile time — whether `X` is nested or the type being derived itself: the schema would still be derived from the class, and the two could disagree. A `Pickler` carries both halves.
+Note that a bare `given JsonValueCodec[X]` or `given Schema[X]` for a case class, value class or sealed hierarchy `X`, without a `Pickler[X]`, is rejected at compile time — whether `X` is nested or the type being derived itself: the other half would still be derived from the class, and the two could disagree. A `Pickler` carries both halves. To change only the documentation of such a type, use [annotations](#customising-derived-schemas).
 
 ## Other notes
 
@@ -329,6 +329,7 @@ Up to and including tapir 1.13.x the pickler module was built on µPickle. The p
 * `Pickler.picklerForMap` takes the key parser as a second argument: `picklerForMap(_.toString, UUID.fromString)`.
 * `PicklerConfiguration` (and any function inside it) must be evaluable at compile time; see [Configuring pickler derivation](#configuring-pickler-derivation).
 * `Either[A, B]` is written **untagged** (the bare `A` or `B` value) instead of `[0, a]` / `[1, b]`, matching tapir's `Schema[Either]` and `Codec.eitherRight`.
+* A `given Schema[X]` for a case class or sealed hierarchy `X` is rejected unless a `Pickler[X]` is given too; use annotations or `Pickler.fromSchemaAndCodec` instead.
 * `@default` no longer fills missing fields when decoding, and now needs a Scala default value on the field. Scala default values are now shown in the schema.
 * `oneOfUsingField` must map every case of the hierarchy, and derives the cases itself: the picklers passed in the mapping only identify the cases.
 * Schema names of classes defined inside a method no longer contain a `<local ...>` segment, matching tapir core's `Schema.derived`.
