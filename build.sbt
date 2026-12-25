@@ -968,7 +968,7 @@ lazy val picklerJson: ProjectMatrix = (projectMatrix in file("json/pickler"))
   )
   .jvmPlatform(scalaVersions = List(scala3), settings = commonJvmSettings)
   .jsPlatform(scalaVersions = List(scala3), settings = commonJsSettings)
-  .dependsOn(core % "compile->compile;test->test")
+  .dependsOn(core % "compile->compile;test->test", jsoniterScala)
 
 lazy val tethysJson: ProjectMatrix = (projectMatrix in file("json/tethys"))
   .settings(

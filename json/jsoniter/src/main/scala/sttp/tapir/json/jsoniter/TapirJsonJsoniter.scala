@@ -20,6 +20,16 @@ trait TapirJsonJsoniter {
     queryAnyFormat[T, CodecFormat.Json](name, Codec.jsonQuery(jsoniterCodec))
 
   implicit def jsoniterCodec[T: JsonValueCodec: Schema]: JsonCodec[T] =
+    TapirJsonJsoniter.jsonCodec(implicitly[JsonValueCodec[T]], implicitly[Schema[T]], readerConfig, WriterConfig)
+}
+
+object TapirJsonJsoniter {
+
+  /** A tapir JSON codec over a jsoniter-scala codec and a schema. Decoding failures become `DecodeResult.Error`s carrying jsoniter's message.
+    */
+  def jsonCodec[T](codec: JsonValueCodec[T], schema: Schema[T], readerConfig: ReaderConfig, writerConfig: WriterConfig): JsonCodec[T] = {
+    implicit val valueCodec: JsonValueCodec[T] = codec
+    implicit val valueSchema: Schema[T] = schema
     sttp.tapir.Codec.json { s =>
       Try(readFromString[T](s, readerConfig)) match {
         case Failure(error: JsonReaderException) =>
@@ -28,5 +38,6 @@ trait TapirJsonJsoniter {
         case Failure(error) => Error(s, JsonDecodeException(errors = List.empty, error))
         case Success(v)     => Value(v)
       }
-    } { t => writeToString[T](t) }
+    } { t => writeToString[T](t, writerConfig) }
+  }
 }

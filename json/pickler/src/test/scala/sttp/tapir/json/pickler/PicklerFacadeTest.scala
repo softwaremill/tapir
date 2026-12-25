@@ -2,7 +2,7 @@ package sttp.tapir.json.pickler
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
-import com.github.plokhotnyuk.jsoniter_scala.core.{JsonReader, JsonValueCodec, JsonWriter, ReaderConfig}
+import com.github.plokhotnyuk.jsoniter_scala.core.{JsonReader, JsonValueCodec, JsonWriter, ReaderConfig, WriterConfig}
 import sttp.tapir.DecodeResult.Value
 import sttp.tapir.SchemaType.{SCoproduct, SOpenProduct, SProduct, SString}
 import sttp.tapir.{DecodeResult, Schema, Validator}
@@ -281,6 +281,26 @@ class PicklerFacadeTest extends AnyFlatSpec with Matchers {
       given ReaderConfig = ReaderConfig.withCheckForEndOfInput(false)
       jsonBody[Int](using Pickler.derived[Int]).codec.decode(body) shouldBe Value(1)
     }
+  }
+
+  it should "decode the values inside an Either using the ReaderConfig given in scope" in {
+    val hexDump = "+----------+"
+    def message(result: DecodeResult[?]): String = result match {
+      case DecodeResult.Error(_, e: DecodeResult.Error.JsonDecodeException) => e.underlying.getMessage
+      case other                                                            => fail(s"expected a JSON decode error, got $other")
+    }
+    given ReaderConfig = Pickler.defaultReaderConfig.withAppendHexDumpToParseException(true)
+    message(Pickler.derived[ClassWithEither].toCodec.decode("""{"fieldA":"a","fieldB":1}""")) should include(hexDump)
+    Pickler.derived[ClassWithEither].toCodec.decode("""{"fieldA":"a","fieldB":{"msg":"m"}}""") shouldBe
+      Value(ClassWithEither("a", Right(SimpleTestResult("m"))))
+  }
+
+  behavior of "WriterConfig"
+
+  it should "encode using the WriterConfig given in scope" in {
+    given WriterConfig = WriterConfig.withIndentionStep(2)
+    jsonBody[FlatClass](using Pickler.derived[FlatClass]).codec.encode(FlatClass(1, "b")) shouldBe
+      "{\n  \"fieldA\": 1,\n  \"fieldB\": \"b\"\n}"
   }
 }
 
