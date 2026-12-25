@@ -307,8 +307,6 @@ final private[pickler] class PicklerMacros(q: Quotes)
     * together with the expansion when its tree is retained (`-Yretain-trees`).
     */
   private def foldConfiguration(configExpr: Expr[PicklerConfiguration]): MIO[PicklerConfiguration] = {
-    implicit val ConfigT: Type[PicklerConfiguration] = PTypes.Config
-
     def attempt(expr: Expr[PicklerConfiguration]): Either[String, PicklerConfiguration] =
       expr.semiEval.left.map(_.toVector.mkString("; "))
 

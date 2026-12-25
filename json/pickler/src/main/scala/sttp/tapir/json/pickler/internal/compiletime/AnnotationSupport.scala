@@ -23,11 +23,11 @@ private[pickler] trait AnnotationSupport { this: MacroCommons & StdExtensions =>
     * An annotation declared on the parameter wins over an inherited one of the same type, which is what lets a subclass override a parent's
     * `@description`.
     */
-  protected def allParamAnnotations[A: Type](param: Parameter, memberName: String): List[UntypedExpr] =
-    allParamAnnotationsTyped[A](param, memberName).map(_.asUntyped)
+  protected def allParamAnnotations[A: Type](param: Parameter): List[UntypedExpr] =
+    allParamAnnotationsTyped[A](param).map(_.asUntyped)
 
   /** Same as [[allParamAnnotations]], but keeping the annotation types so that callers can look one up. */
-  protected def allParamAnnotationsTyped[A: Type](param: Parameter, memberName: String): List[Expr_??] =
+  protected def allParamAnnotationsTyped[A: Type](param: Parameter): List[Expr_??] =
     withInheritanceAppliedTyped(declared(param.annotations), param.inheritedAnnotations.filterNot(isJavaAnnotation))
 
   /** The literal argument of a field's `@encodedName`, if the field has one.
@@ -38,7 +38,7 @@ private[pickler] trait AnnotationSupport { this: MacroCommons & StdExtensions =>
     */
   protected def literalEncodedFieldName[A: Type](param: Parameter, memberName: String): Either[String, Option[String]] = {
     implicit val EncodedNameT: Type[Schema.annotations.encodedName] = Type.of[Schema.annotations.encodedName]
-    allParamAnnotationsTyped[A](param, memberName)
+    allParamAnnotationsTyped[A](param)
       .find { annotation =>
         import annotation.Underlying as Ann
         Type[Ann] <:< Type[Schema.annotations.encodedName]
@@ -57,9 +57,9 @@ private[pickler] trait AnnotationSupport { this: MacroCommons & StdExtensions =>
   }
 
   /** Whether a field has tapir's `@default`, declared or inherited. */
-  protected def hasDefaultAnnotation[A: Type](param: Parameter, memberName: String): Boolean = {
+  protected def hasDefaultAnnotation[A: Type](param: Parameter): Boolean = {
     val DefaultCtor = Type.Ctor1.of[Schema.annotations.default]
-    allParamAnnotationsTyped[A](param, memberName).exists(annotation => DefaultCtor.unapply(annotation.Underlying).isDefined)
+    allParamAnnotationsTyped[A](param).exists(annotation => DefaultCtor.unapply(annotation.Underlying).isDefined)
   }
 
   /** Annotations on a type, including those inherited from its base classes.

@@ -358,9 +358,9 @@ private[pickler] trait CodecDerivation {
   /** The knobs every `make` gets. Non-structural roots (primitives, collections, `Option`, `Map`) need nothing more; jsoniter derives them
     * directly.
     */
-  private def baseConfig(config: PicklerConfiguration): Expr[CodecMakerConfig] = baseConfig(config, config.transientNone)
+  private def baseConfig(config: PicklerConfiguration): Expr[CodecMakerConfig] = baseConfig(config.transientNone)
 
-  private def baseConfig(config: PicklerConfiguration, transientNone: Boolean): Expr[CodecMakerConfig] = {
+  private def baseConfig(transientNone: Boolean): Expr[CodecMakerConfig] = {
     implicit val ConfigT: Type[CodecMakerConfig] = CTypes.MakerConfig
     implicit val BooleanT: Type[Boolean] = CTypes.BooleanT
     val transientNoneExpr = Expr(transientNone)
@@ -398,7 +398,7 @@ private[pickler] trait CodecDerivation {
       def result(transientNone: Boolean): Expr[CodecMakerConfig] = {
         val withoutFields = Expr.quote {
           Expr
-            .splice(baseConfig(config, transientNone))
+            .splice(baseConfig(transientNone))
             .withDiscriminatorFieldName(Expr.splice(discriminator))
             .withAdtLeafClassNameMapper(Expr.splice(leafMapper))
             .withAlwaysEmitDiscriminator(true)

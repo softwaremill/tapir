@@ -335,12 +335,12 @@ private[pickler] trait SchemaDerivation {
 
     val scalaName = Expr(fieldName)
     val index = Expr(param.index)
-    val annotations = collectAnnotationsExpr(allParamAnnotations[A](param, fieldName))
+    val annotations = collectAnnotationsExpr(allParamAnnotations[A](param))
     val scalaDefault = scalaDefaultExpr(param).fold(Expr.quote(Option.empty[Any]))(d => Expr.quote(Some(Expr.splice(d))))
 
     encodedFieldName[A](param, fieldName, sctx.env.config) match {
-      case Left(error)                                                                => fail(error)
-      case Right(_) if !param.hasDefault && hasDefaultAnnotation[A](param, fieldName) =>
+      case Left(error)                                                     => fail(error)
+      case Right(_) if !param.hasDefault && hasDefaultAnnotation[A](param) =>
         fail(
           PicklerDerivationError.invalidAnnotation(
             s"@default on field '$fieldName' of ${Type[A].plainPrint} requires a Scala default value"
