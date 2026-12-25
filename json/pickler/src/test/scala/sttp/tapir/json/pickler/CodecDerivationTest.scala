@@ -274,6 +274,19 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     SchemaJsonAgreement.mismatches(pickler.schema, ujson.read("""{"fieldA":{"$type":"customerror","msg":"m"},"fieldB":""}""")) shouldBe Nil
   }
 
+  it should "use the first declared @encodedName of a type" in {
+    roundTrip(Pickler.derived[Named], NamedLeaf(1), """{"$type":"first","a":1}""")
+  }
+
+  it should "refuse an @encodedName on a type whose argument is not a string literal" in {
+    scala.compiletime.testing.typeCheckErrors("Pickler.derived[ComputedTypeName]").map(_.message).mkString should include(
+      "@encodedName on sttp.tapir.json.pickler.CodecFixtures.ComputedTypeName must be a string literal"
+    )
+    scala.compiletime.testing.typeCheckErrors("Pickler.derived[ComputedCaseEnum]").map(_.message).mkString should include(
+      "@encodedName on sttp.tapir.json.pickler.CodecFixtures.ComputedCase.type must be a string literal"
+    )
+  }
+
   it should "accept the discriminator anywhere in the object" in {
     Pickler.derived[MyCaseClass].toCodec.decode("""{"fieldA":{"msg":"late","$type":"CustomError"},"fieldB":"b"}""") shouldBe
       Value(MyCaseClass(CustomError("late"), "b"))
@@ -769,6 +782,13 @@ object CodecFixtures {
   case class ClassWithSomeDefault(count: Option[Int] = Some(3), note: Option[String] = None, id: Int)
   case class ClassWithNoneDefault(count: Option[Int] = None, note: Option[String], id: Int)
   case class ClassWithListDefault(tags: List[String] = List("a"))
+  object EncodedNames { val computed: String = "computed" }
+  @encodedName(EncodedNames.computed) case class ComputedTypeName(a: Int)
+  sealed trait ComputedCaseEnum
+  @encodedName(EncodedNames.computed) case object ComputedCase extends ComputedCaseEnum
+  case object LiteralCase extends ComputedCaseEnum
+  sealed trait Named
+  @encodedName("first") @encodedName("second") case class NamedLeaf(a: Int) extends Named
 
   sealed trait ErrorCode
   case object ErrorNotFound extends ErrorCode

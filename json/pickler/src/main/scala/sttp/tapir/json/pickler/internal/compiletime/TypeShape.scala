@@ -241,7 +241,7 @@ private[pickler] trait TypeShape { this: MacroCommons & StdExtensions =>
     case _                            => Nil
   }
 
-  private def leafTypes[A](leaves: List[(String, ??<:[A])]): List[??] = leaves.map { case (_, leaf) =>
+  def leafTypes[A](leaves: List[(String, ??<:[A])]): List[??] = leaves.map { case (_, leaf) =>
     import leaf.Underlying as Leaf
     Type[Leaf].as_??
   }

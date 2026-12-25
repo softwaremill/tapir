@@ -119,8 +119,16 @@ private[pickler] trait AnnotationSupport { this: MacroCommons & StdExtensions =>
     }
 
   /** The first declared type-level `@encodedName` of `A`, when it is a string literal. Both derivation halves read it through this. */
-  protected def typeEncodedName[A: Type]: Option[String] = {
+  protected def typeEncodedName[A: Type]: Option[String] = firstTypeEncodedName[A].flatMap(literalStringArg(_))
+
+  /** The first declared type-level `@encodedName` of `A`, printed, when its argument is not a string literal: such a name cannot be used,
+    * as the names are computed during the expansion.
+    */
+  protected def nonLiteralTypeEncodedName[A: Type]: Option[String] =
+    firstTypeEncodedName[A].filter(literalStringArg(_).isEmpty).map(_.plainPrint)
+
+  private def firstTypeEncodedName[A: Type]: Option[Expr[Schema.annotations.encodedName]] = {
     implicit val EncodedNameT: Type[Schema.annotations.encodedName] = Type.of[Schema.annotations.encodedName]
-    Type[A].annotationsOfType[Schema.annotations.encodedName].lastOption.flatMap(literalStringArg(_))
+    Type[A].annotationsOfType[Schema.annotations.encodedName].headOption
   }
 }

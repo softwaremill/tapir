@@ -147,7 +147,12 @@ private[pickler] trait SchemaDerivation {
     */
   private def deriveStructuralSchema[A: SchemaCtx]: MIO[Expr[Schema[A]]] = {
     val shape = classify[A]
-    Log.info(s"${Type[A].prettyPrint} classified as ${shape.getClass.getSimpleName}") >> (shape match {
+    val named = shape match {
+      case Shape.Enumeration(_, leaves) => Type[A].as_?? :: leafTypes(leaves)
+      case _: Shape.Singleton[?] | _: Shape.Product[?] | _: Shape.Coproduct[?] => List(Type[A].as_??)
+      case _                                                                     => Nil
+    }
+    Log.info(s"${Type[A].prettyPrint} classified as ${shape.getClass.getSimpleName}") >> rejectNonLiteralTypeEncodedNames(named) >> (shape match {
       case Shape.BuiltInScalar() | Shape.JavaBigDecimal() | Shape.JavaBigInteger() | Shape.RfcDateTime() | Shape.Opaque() =>
         useImplicitSchema[A]
       // tapir core declares no `Schema[Char]`, but jsoniter writes a `Char` as a one-character string. Supplying the
@@ -171,6 +176,19 @@ private[pickler] trait SchemaDerivation {
         rejectBareSchema[A] >> guardingRecursion[A, Expr[Schema[A]]](deriveCoproductSchema[A](leaves))
     })
   }
+
+  /** The leaves of an enumeration have no schema of their own, so their names are checked with the enumeration's. */
+  private def rejectNonLiteralTypeEncodedNames(types: List[??]): MIO[Unit] =
+    types.parTraverse { tpe =>
+      import tpe.Underlying as T
+      nonLiteralTypeEncodedName[T] match {
+        case Some(annotation) =>
+          fail(
+            PicklerDerivationError.invalidAnnotation(s"@encodedName on ${Type[T].plainPrint} must be a string literal (got: $annotation)")
+          )
+        case None => MIO.void
+      }
+    }.void
 
   private lazy val tapirSchemaDerivation: List[UntypedMethod] =
     UntypedType.fromTyped(using Type.of[Schema.type]).unsortedMethodsNamed("derivedSchema")
