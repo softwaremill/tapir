@@ -166,16 +166,35 @@ object CodecCombinators {
   /** Whether every value is `None`: the `Option` defaults of a case class, which decide how its `None`s are written. */
   def allNone(defaults: List[Any]): Boolean = defaults.forall(_ == None)
 
-  /** A bare string per value, chosen by `encode`; decoding uses the reverse mapping, built once. */
-  def stringEnum[T](values: List[T], encode: T => String): JsonValueCodec[T] = {
-    val encoded: Map[T, String] = values.map(v => v -> encode(v)).toMap
-    val decoded: Map[String, T] = encoded.map(_.swap)
+  /** `value -> encode(value)` for every value, failing if two values share an encoding. */
+  private def injective[T, E](values: List[T], encode: T => E): (Map[T, E], Map[E, T]) = {
+    val encoded: Map[T, E] = values.map(v => v -> encode(v)).toMap
+    val decoded: Map[E, T] = encoded.map(_.swap)
     if (decoded.size != encoded.size) {
-      val duplicates = encoded.groupMap(_._2)(_._1).collect { case (s, vs) if vs.size > 1 => s"'$s' <- ${vs.mkString(", ")}" }
+      val duplicates = encoded.groupMap(_._2)(_._1).collect { case (e, vs) if vs.size > 1 => s"'$e' <- ${vs.mkString(", ")}" }
       throw new IllegalArgumentException(
-        s"Enumeration encoding is not injective, several values share a string: ${duplicates.mkString("; ")}"
+        s"Enumeration encoding is not injective, several values share an encoding: ${duplicates.mkString("; ")}"
       )
     }
+    (encoded, decoded)
+  }
+
+  /** A number per value, chosen by `encode`; decoding uses the reverse mapping, built once. */
+  def intEnum[T](values: List[T], encode: T => Int): JsonValueCodec[T] = {
+    val (encoded, decoded) = injective(values, encode)
+    new JsonValueCodec[T] {
+      def nullValue: T = null.asInstanceOf[T]
+      def decodeValue(in: JsonReader, default: T): T = {
+        val i = in.readInt()
+        decoded.getOrElse(i, in.decodeError(s"illegal enum value $i"))
+      }
+      def encodeValue(x: T, out: JsonWriter): Unit = out.writeVal(encoded(x))
+    }
+  }
+
+  /** A bare string per value, chosen by `encode`; decoding uses the reverse mapping, built once. */
+  def stringEnum[T](values: List[T], encode: T => String): JsonValueCodec[T] = {
+    val (encoded, decoded) = injective(values, encode)
     new JsonValueCodec[T] {
       def nullValue: T = null.asInstanceOf[T]
       def decodeValue(in: JsonReader, default: T): T = {

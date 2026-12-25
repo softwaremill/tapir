@@ -121,6 +121,7 @@ class SchemaCodecAgreementTest extends AnyFlatSpec with Matchers with ScalaCheck
     agreeUnderEveryConfiguration[RichColorResponse]
     agree(Pickler.derivedEnumeration[ColorEnum].customStringBased(_.ordinal.toString))
     agree(Pickler.derivedEnumeration[RichColorEnum].customStringBased(c => s"color-${c.code}"))
+    agree(Pickler.derivedEnumeration[RichColorEnum].customIntBased(_.code))
   }
 
   it should "hold for recursive types" in {

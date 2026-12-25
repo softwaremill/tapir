@@ -93,6 +93,17 @@ class PicklerFacadeTest extends AnyFlatSpec with Matchers {
     an[IllegalArgumentException] should be thrownBy Pickler.derivedEnumeration[ColorEnum].customStringBased(_ => "same")
   }
 
+  it should "render the cases as numbers, in the JSON and in the schema, when customIntBased" in {
+    val pickler = Pickler.derivedEnumeration[RichColorEnum].customIntBased(_.code)
+    roundTrip(pickler, RichColorEnum.Cyan, "3")
+    pickler.toCodec.decode("4") should not be a[Value[?]]
+    pickler.schema.schemaType shouldBe sttp.tapir.SchemaType.SInteger[RichColorEnum]()
+    val validator = pickler.schema.validator.asInstanceOf[Validator.Enumeration[RichColorEnum]]
+    validator.encode.flatMap(_(RichColorEnum.Cyan)) shouldBe Some(3)
+    SchemaJsonAgreement.mismatches(pickler.schema, ujson.read("3")) shouldBe Nil
+    an[IllegalArgumentException] should be thrownBy Pickler.derivedEnumeration[ColorEnum].customIntBased(_ => 1)
+  }
+
   it should "reject a hierarchy with non-singleton cases" in {
     typeCheckErrors("Pickler.derivedEnumeration[ErrorCode]").map(_.message).mkString should include("cases with fields: ")
     typeCheckErrors("Pickler.derivedEnumeration[FlatClass]").map(_.message).mkString should include("is not one")
