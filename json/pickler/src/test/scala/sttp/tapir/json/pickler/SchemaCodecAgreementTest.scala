@@ -47,7 +47,9 @@ class SchemaCodecAgreementTest extends AnyFlatSpec with Matchers with ScalaCheck
     agree(Pickler.derived[T](using PicklerConfiguration.default.withFullDiscriminatorValues))
     agree(Pickler.derived[T](using PicklerConfiguration.default.withFullSnakeCaseDiscriminatorValues))
     agree(Pickler.derived[T](using PicklerConfiguration.default.withFullKebabCaseDiscriminatorValues))
+    agree(Pickler.derived[T](using PicklerConfiguration.default.withToDiscriminatorValue(_.fullName.toUpperCase)))
     agree(Pickler.derived[T](using PicklerConfiguration.default.withTransientNone(false)))
+    agree(Pickler.derived[T](using PicklerConfiguration.default.withTransientNone(false).withSnakeCaseMemberNames))
     agree(
       Pickler.derived[T](using
         PicklerConfiguration.default.withSnakeCaseMemberNames.withDiscriminator("t").withFullKebabCaseDiscriminatorValues

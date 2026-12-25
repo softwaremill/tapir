@@ -238,6 +238,18 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     roundTrip(Pickler.derived[MyCaseClass], MyCaseClass(ErrorNotFound, ""), """{"fieldA":{"kind":"ErrorNotFound"},"fieldB":""}""")
   }
 
+  it should "apply a custom discriminator value function, in the JSON and in the schema" in {
+    given PicklerConfiguration = PicklerConfiguration.default.withToDiscriminatorValue(n => n.fullName.substring(n.fullName.lastIndexOf(".") + 1).toLowerCase)
+    val pickler = Pickler.derived[MyCaseClass]
+    roundTrip(
+      pickler,
+      MyCaseClass(CustomError("customErrMsg3"), "msg20"),
+      """{"fieldA":{"$type":"customerror","msg":"customErrMsg3"},"fieldB":"msg20"}"""
+    )
+    roundTrip(pickler, MyCaseClass(ErrorNotFound, ""), """{"fieldA":{"$type":"errornotfound"},"fieldB":""}""")
+    SchemaJsonAgreement.mismatches(pickler.schema, ujson.read("""{"fieldA":{"$type":"customerror","msg":"m"},"fieldB":""}""")) shouldBe Nil
+  }
+
   it should "accept the discriminator anywhere in the object" in {
     Pickler.derived[MyCaseClass].toCodec.decode("""{"fieldA":{"msg":"late","$type":"CustomError"},"fieldB":"b"}""") shouldBe
       Value(MyCaseClass(CustomError("late"), "b"))

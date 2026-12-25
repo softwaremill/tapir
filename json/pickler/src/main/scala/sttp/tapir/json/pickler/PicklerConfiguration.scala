@@ -1,5 +1,6 @@
 package sttp.tapir.json.pickler
 
+import sttp.tapir.Schema.SName
 import sttp.tapir.generic.Configuration
 
 /** Configuration parameters for [[Pickler]] derivation.
@@ -21,8 +22,10 @@ final case class PicklerConfiguration(genericDerivationConfig: Configuration, tr
     copy(genericDerivationConfig = genericDerivationConfig.withScreamingSnakeCaseMemberNames)
   def withKebabCaseMemberNames: PicklerConfiguration = copy(genericDerivationConfig = genericDerivationConfig.withKebabCaseMemberNames)
   def withDiscriminator(d: String): PicklerConfiguration = copy(genericDerivationConfig = genericDerivationConfig.withDiscriminator(d))
-  def withToEncodedName(toEncodedName: String => String) =
+  def withToEncodedName(toEncodedName: String => String): PicklerConfiguration =
     copy(genericDerivationConfig = genericDerivationConfig.copy(toEncodedName = toEncodedName))
+  def withToDiscriminatorValue(toDiscriminatorValue: SName => String): PicklerConfiguration =
+    copy(genericDerivationConfig = genericDerivationConfig.copy(toDiscriminatorValue = toDiscriminatorValue))
   def withSnakeCaseDiscriminatorValues: PicklerConfiguration =
     copy(genericDerivationConfig = genericDerivationConfig.withSnakeCaseDiscriminatorValues)
   def withScreamingSnakeCaseDiscriminatorValues: PicklerConfiguration =

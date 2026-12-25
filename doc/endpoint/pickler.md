@@ -108,7 +108,7 @@ inline given customConfiguration: PicklerConfiguration =
     .withSnakeCaseMemberNames
 ```
 
-The configuration is evaluated at compile time. Define it as an `inline given`, built from `PicklerConfiguration.default` and its `with*` methods. A non-inline `given` works only if it is local to a method, comes from a compiled library, or `-Yretain-trees` is set. Functions passed to `withToEncodedName` or `toDiscriminatorValue` are also evaluated at compile time. They must be single expressions over the name and library code (`_.toUpperCase`, `_.capitalize`, `n => n + "_"`), without `match` or `if`, and can't use values or methods defined in the same module. This also applies to `Pickler.schemaFor[T]`.
+The configuration is evaluated at compile time. Define it as an `inline given`, built from `PicklerConfiguration.default` and its `with*` methods. A non-inline `given` works only if it is local to a method, comes from a compiled library, or `-Yretain-trees` is set. Functions passed to `withToEncodedName` or `withToDiscriminatorValue` are also evaluated at compile time. They must be single expressions over the name and library code (`_.toUpperCase`, `_.capitalize`, `n => n + "_"`), without `match` or `if`, and can't use values or methods defined in the same module. This also applies to `Pickler.schemaFor[T]`.
 
 ## Enums / sealed traits / coproducts
 
@@ -137,7 +137,7 @@ inline given customConfiguration: PicklerConfiguration =
     .withFullDiscriminatorValues 
 ```
 
-The discriminator will be added as a field to all coproduct child codecs and schemas, if it's not yet present. The schema of the added field will always be a `Schema.string`. Finally, the mapping between the discriminator field values and the child schemas will be generated using `PicklerConfiguration.toDiscriminatorValue(childSchemaName)`.
+The discriminator will be added as a field to all coproduct child codecs and schemas, if it's not yet present. The schema of the added field will always be a `Schema.string`. Finally, the mapping between the discriminator field values and the child schemas will be generated using `PicklerConfiguration.toDiscriminatorValue(childSchemaName)`. Besides the `with*DiscriminatorValues` presets, any function from the child's `SName` can be set with `withToDiscriminatorValue`, e.g. `.withToDiscriminatorValue(_.fullName.toLowerCase)`.
 
 This also holds when a case class is encoded with its own pickler: the JSON and the schema both include the discriminator.
 
