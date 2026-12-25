@@ -18,8 +18,7 @@ private[pickler] trait AnnotationSupport { this: MacroCommons & StdExtensions =>
     * sealed trait Pet { @description("name") def name: String }
     * case class Dog(name: String, @description("dog food") dogFood: String) extends Pet
     * }}}
-    * `Dog.name` must pick up `@description("name")`. Hearth's `Parameter#annotations` only reports annotations written on the parameter
-    * itself, so the base classes are walked explicitly.
+    * `Dog.name` must pick up `@description("name")`: Hearth reports those as the parameter's `inheritedAnnotations`.
     *
     * An annotation declared on the parameter wins over an inherited one of the same type, which is what lets a subclass override a parent's
     * `@description`.
@@ -29,7 +28,7 @@ private[pickler] trait AnnotationSupport { this: MacroCommons & StdExtensions =>
 
   /** Same as [[allParamAnnotations]], but keeping the annotation types so that callers can look one up. */
   protected def allParamAnnotationsTyped[A: Type](param: Parameter, memberName: String): List[Expr_??] =
-    withInheritanceAppliedTyped(declared(param.annotations), inheritedMemberAnnotations[A](memberName))
+    withInheritanceAppliedTyped(declared(param.annotations), param.inheritedAnnotations.filterNot(isJavaAnnotation))
 
   /** The literal argument of a field's `@encodedName`, if the field has one.
     *
@@ -77,22 +76,16 @@ private[pickler] trait AnnotationSupport { this: MacroCommons & StdExtensions =>
       }
     )
 
-  /** Annotations on same-named members of every base class, in linearization order. */
-  private def inheritedMemberAnnotations[A: Type](memberName: String): List[Expr_??] =
-    baseClassesOf[A].flatMap { base =>
-      import base.Underlying as Base
-      Type[Base].unsortedMethods.filter(_.name == memberName).flatMap(m => declared(m.annotations))
-    }
-
   private lazy val JavaAnnotationT: Type[java.lang.annotation.Annotation] = Type.of[java.lang.annotation.Annotation]
 
-  // The compiler lists annotations in reverse declaration order. Java annotations (e.g. `@FunctionalInterface` on an interface of a Java
-  // enum) are interfaces, so the generated code could not instantiate them.
-  private def declared(annotations: List[Expr_??]): List[Expr_??] =
-    annotations.reverse.filterNot { annotation =>
-      import annotation.Underlying as Ann
-      Type[Ann] <:< JavaAnnotationT
-    }
+  // Java annotations (e.g. `@FunctionalInterface` on an interface of a Java enum) are interfaces, so the generated code could not
+  // instantiate them.
+  private def declared(annotations: List[Expr_??]): List[Expr_??] = annotations.filterNot(isJavaAnnotation)
+
+  private def isJavaAnnotation(annotation: Expr_??): Boolean = {
+    import annotation.Underlying as Ann
+    Type[Ann] <:< JavaAnnotationT
+  }
 
   /** Base classes of `A`, excluding `A` itself and the universal/`scala.*` ancestors that carry nothing useful. */
   private def baseClassesOf[A: Type]: List[??] =

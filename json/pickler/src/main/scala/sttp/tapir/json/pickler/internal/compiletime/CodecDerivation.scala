@@ -110,14 +110,29 @@ private[pickler] trait CodecDerivation {
           import unit.tpe.Underlying as U
           m.updated[U](ref)
         }
-        val vals = all.zipWithIndex.map { case (unit, i) =>
+        // `implicit` because jsoniter finds codecs for nested types through an implicit search and nothing else; `lazy` so that mutually
+        // recursive codecs can refer to each other regardless of declaration order. All are declared before any is built, so that a
+        // hand-written combinator (`Either`) can name its sibling codecs directly.
+        val defs = all.zipWithIndex.map { case (unit, i) =>
           import unit.tpe.Underlying as U
-          implicit val CodecU: Type[JsonValueCodec[U]] = CTypes.CodecOf[U]
-          (s"codec$$${Type[U].shortName}$$$i", Type[JsonValueCodec[U]].asUntyped, (refs: List[UntypedExpr]) => unit.rhs(refsByType(refs)))
+          new CodecDef[U](unit, s"codec$$${Type[U].shortName}$$$i")
         }
-        implicitLazyVals[JsonValueCodec[A]](vals)(refs => refs.last.asTyped[JsonValueCodec[A]])
+        val declared = defs.foldLeft(ValDefsCache.empty)((cache, codec) => codec.declare(cache))
+        val refs = defs.map(_.ref(declared))
+        val built = defs.foldLeft(declared)((cache, codec) => codec.build(cache, refsByType(refs)))
+        built.toValDefs.use(_ => refs.last.asTyped[JsonValueCodec[A]])
       }
     }
+
+  private final class CodecDef[U: Type](unit: CodecVal, name: String) {
+    private implicit val CodecU: Type[JsonValueCodec[U]] = CTypes.CodecOf[U]
+    private val builder = ValDefBuilder.ofLazy[JsonValueCodec[U]](name).asImplicit
+
+    def declare(cache: ValDefsCache): ValDefsCache = builder.forwardDeclare(cache, name)
+    def ref(cache: ValDefsCache): UntypedExpr = cache.get0Ary[JsonValueCodec[U]](name).get.asUntyped
+    def build(cache: ValDefsCache, refs: CodecRefs): ValDefsCache =
+      builder.buildCachedWith(cache, name)(_ => unit.rhs(refs).asTyped[JsonValueCodec[U]])
+  }
 
   private def makeExpr[A: Type](config: Expr[CodecMakerConfig]): Expr[JsonValueCodec[A]] = {
     implicit val CodecA: Type[JsonValueCodec[A]] = CTypes.CodecOf[A]

@@ -949,6 +949,7 @@ lazy val uPickleJson: ProjectMatrix = (projectMatrix in file("json/upickle"))
 lazy val picklerJson: ProjectMatrix = (projectMatrix in file("json/pickler"))
   .settings(
     name := "tapir-json-pickler",
+    resolvers += "Sonatype Central snapshots" at "https://central.sonatype.com/repository/maven-snapshots/",
     libraryDependencies ++= Seq(
       "com.kubuszok" %% "hearth" % Versions.hearth,
       compilerPlugin("com.kubuszok" %% "hearth-cross-quotes" % Versions.hearth),

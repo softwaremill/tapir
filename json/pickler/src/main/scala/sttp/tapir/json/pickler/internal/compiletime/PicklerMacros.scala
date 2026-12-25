@@ -161,15 +161,19 @@ final private[pickler] class PicklerMacros(q: Quotes)
           entries <- parseOneOfMapping[A, V](mapping)
           overrides <- entries.foldLeft(MIO.pure(TypeMap.empty[String])) { case (acc, (key, child)) =>
             acc.flatMap { m =>
-              // `asString(key)` is beta-reduced and the *body* evaluated, rather than evaluating the lambda and
-              // calling it: Hearth materialises an evaluated lambda as a reflective proxy that cannot be applied.
-              val applied = betaReduce[V, String](asString, key)
               import child.Underlying as Child
-              applied.semiEval.left
-                .flatMap(reasons => constantInterpolation(applied).toRight(reasons))
+              val evaluated = for {
+                toString <- asString.semiEval
+                value <- key.semiEval
+                applied <- scala.util.Try(toString(value)).toEither.left.map(error => NonEmptyVector(String.valueOf(error.getMessage)))
+              } yield applied
+              evaluated
                 .fold(
                   reasons =>
-                    fail(PicklerDerivationError.oneOfMappingNotStatic(s"${applied.plainPrint}: ${reasons.toVector.mkString("; ")}")),
+                    fail(
+                      PicklerDerivationError
+                        .oneOfMappingNotStatic(s"${asString.plainPrint}(${key.plainPrint}): ${reasons.toVector.mkString("; ")}")
+                    ),
                   value =>
                     if (m.contains[Child])
                       fail(
@@ -299,23 +303,16 @@ final private[pickler] class PicklerMacros(q: Quotes)
     * Both halves *need* the value: `toEncodedName` and `toDiscriminatorValue` are invoked during expansion and the results spliced as
     * literals (see [[NameSupport]]). `semiEval` handles the common shapes directly (`PicklerConfiguration.default`, `.with*` chains,
     * lambdas such as `_.toUpperCase`). When the expression is merely a reference to a `given`/`implicit val` — which is what an implicit
-    * parameter usually is — the definition is followed to its right-hand side and that is evaluated instead, as far as the tree is
-    * available.
+    * parameter usually is — `semiEval` follows the definition to its right-hand side: a local one always, a member of an object compiled
+    * together with the expansion when its tree is retained (`-Yretain-trees`).
     */
   private def foldConfiguration(configExpr: Expr[PicklerConfiguration]): MIO[PicklerConfiguration] = {
     implicit val ConfigT: Type[PicklerConfiguration] = PTypes.Config
 
-    def attempt(expr: Expr[PicklerConfiguration], depth: Int): Either[String, PicklerConfiguration] =
-      expr.semiEval match {
-        case Right(value)  => Right(value)
-        case Left(reasons) =>
-          dereferenceStable(expr) match {
-            case Some(rhs) if depth < 8 => attempt(rhs, depth + 1)
-            case _                      => Left(reasons.toVector.mkString("; "))
-          }
-      }
+    def attempt(expr: Expr[PicklerConfiguration]): Either[String, PicklerConfiguration] =
+      expr.semiEval.left.map(_.toVector.mkString("; "))
 
-    attempt(configExpr, 0) match {
+    attempt(configExpr) match {
       case Right(value) => Log.info(s"Configuration folded at compile time: $value") >> MIO.pure(value)
       case Left(reason) => fail(PicklerDerivationError.configurationNotStatic(configExpr.plainPrint, reason))
     }
@@ -499,53 +496,6 @@ private[compiletime] trait PlatformSupportScala3 extends PlatformSupport { this:
       case other                    => other
     }
     deepDealias(TypeRepr.of[A]).show
-  }
-
-  protected def implicitLazyVals[Out: Type](vals: List[(String, UntypedType, List[UntypedExpr] => UntypedExpr)])(
-      body: List[UntypedExpr] => Expr[Out]
-  ): Expr[Out] = {
-    val syms = vals.map { case (name, tpe, _) =>
-      Symbol.newVal(Symbol.spliceOwner, name, tpe, Flags.Implicit | Flags.Lazy, Symbol.noSymbol)
-    }
-    val refs: List[UntypedExpr] = syms.map(Ref(_))
-    val defs = vals.zip(syms).map { case ((_, _, rhs), sym) => ValDef(sym, Some(rhs(refs).changeOwner(sym))) }
-    Block(defs, body(refs).asTerm).asExprOf[Out]
-  }
-
-  protected def betaReduce[A: Type, B: Type](f: Expr[A => B], a: Expr[A]): Expr[B] = {
-    val application = '{ $f($a) }
-    Term.betaReduce(application.asTerm).fold(application)(_.asExprOf[B])
-  }
-
-  protected def constantInterpolation(expr: Expr[String]): Option[String] = {
-    def constant(term: Term): Option[Any] = term match {
-      case Inlined(_, Nil, inner) => constant(inner)
-      case Typed(inner, _)        => constant(inner)
-      case Literal(c)             => Some(c.value)
-      case _                      => None
-    }
-    expr match {
-      case '{ StringContext(${ Varargs(parts) }*).s(${ Varargs(args) }*) } =>
-        for {
-          ps <- parts.foldRight(Option(List.empty[String]))((p, acc) => acc.flatMap(tail => p.value.map(_ :: tail)))
-          as <- args.foldRight(Option(List.empty[Any]))((a, acc) => acc.flatMap(tail => constant(a.asTerm).map(_ :: tail)))
-        } yield StringContext(ps*).s(as*)
-      case _ => None
-    }
-  }
-
-  protected def dereferenceStable[A: Type](expr: Expr[A]): Option[Expr[A]] = {
-    def loop(term: Term): Option[Term] = term match {
-      case Inlined(_, Nil, inner)          => loop(inner)
-      case Typed(inner, _)                 => loop(inner)
-      case ref: Ref if ref.symbol.isValDef =>
-        ref.symbol.tree match {
-          case ValDef(_, _, Some(rhs)) => Some(rhs)
-          case _                       => None
-        }
-      case _ => None
-    }
-    loop(expr.asTerm).map(_.asExprOf[A])
   }
 
   protected def isDerivedPickler(expr: UntypedExpr): Boolean = {
