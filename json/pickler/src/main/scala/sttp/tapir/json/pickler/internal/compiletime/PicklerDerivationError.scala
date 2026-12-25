@@ -44,14 +44,7 @@ private[pickler] object PicklerDerivationError {
     */
   def configurationFunctionFailed(function: String, input: String, cause: Throwable): PicklerDerivationError = {
     val root = Iterator.iterate(cause)(_.getCause).takeWhile(_ != null).toList.last
-    // Hearth's evaluator reports its reasons through a private `ControlThrowable` case class with no message; being a
-    // case class, it is still a `Product`, which is how the reasons are recovered.
-    val detail = Option(root.getMessage)
-      .orElse(root match {
-        case p: Product => Some(p.productIterator.mkString("; "))
-        case _          => None
-      })
-      .getOrElse(root.getClass.getSimpleName)
+    val detail = Option(root.getMessage).getOrElse(root.getClass.getSimpleName)
     PicklerDerivationError(
       s"""The PicklerConfiguration's `$function` could not be evaluated at compile time for `$input`: $detail
          |Names are computed during derivation, so the function has to be evaluable there: keep it to calls on the name and on library
