@@ -332,10 +332,7 @@ private[pickler] trait CodecDerivation {
       else
         params.flatMap { case (_, param) =>
           import param.tpe.Underlying as Field
-          classify[Field] match {
-            case Shape.OptionOf(_) | Shape.NestedOption(_, _) => scalaDefaultExpr(param).toList
-            case _                                            => Nil
-          }
+          if (param.hasDefault && Type[Field] <:< ShapeTypes.OptionAnyT) scalaDefaultExpr(param).toList else Nil
         }
     val evaluated = optionDefaults.map(_.semiEval.toOption)
     if (optionDefaults.isEmpty) makeUnit[A](configFor(config.transientNone))
