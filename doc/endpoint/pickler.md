@@ -73,7 +73,7 @@ A type alias and the type it aliases are treated as the same type, so a `given P
 
 A `given` pickler for a type with a sealed parent (e.g. a case of a sealed trait or enum) is not used when that type is nested in another type; provide one for the parent type instead.
 
-A `given` pickler for a nested type that refers back to the type being derived (e.g. two case classes referring to each other) is not used if it comes from `derives Pickler`, or from a local or `inline` given defined as `Pickler.derived`: that type is derived together with the outer one.
+A `given` pickler for a nested type that refers back to the type being derived (e.g. two case classes referring to each other) is not used if it comes from `derives Pickler`, or from a local or `inline` given defined as `Pickler.derived`: that type is derived together with the outer one. Two non-`inline` `given`s defined as `Pickler.derived` in an object (or at the top level) are not recognised as such, since the derivation can't see their definitions: if their types refer to each other, they deadlock when first used. Use `derives Pickler` or `inline given` for such types.
 
 ## Automatic derivation
 
@@ -108,7 +108,7 @@ inline given customConfiguration: PicklerConfiguration =
     .withSnakeCaseMemberNames
 ```
 
-The configuration is evaluated at compile time. Define it as an `inline given`, built from `PicklerConfiguration.default` and its `with*` methods. A non-inline `given` works only if it is local to a method, comes from a compiled library, or `-Yretain-trees` is set. Functions passed to `withToEncodedName` or `withToDiscriminatorValue` are also evaluated at compile time. They must be single expressions over the name and library code (`_.toUpperCase`, `_.capitalize`, `n => n + "_"`), without `match` or `if`, and can't use values or methods defined in the same module. This also applies to `Pickler.schemaFor[T]`.
+The configuration is evaluated at compile time. Define it as an `inline given`, built from `PicklerConfiguration.default` and its `with*` methods. A non-inline `given` works only if it is local to a method, comes from a compiled library, or `-Yretain-trees` is set. Functions passed to `withToEncodedName` or `withToDiscriminatorValue` are also evaluated at compile time. They may use the name, library code, `if` and `match` (`_.toUpperCase`, `_.capitalize`, `n => if (n == "id") "ID" else n`), but not values or methods defined in the same module. This also applies to `Pickler.schemaFor[T]`.
 
 ## Enums / sealed traits / coproducts
 
@@ -256,6 +256,8 @@ pResponse.schema
 
 The encoding function is applied at runtime (it is not restricted to compile-time evaluable code), and has to give distinct strings to distinct cases.
 
+To write the cases as numbers, use `customIntBased`, e.g. `Pickler.derivedEnumeration[ColorEnum].customIntBased(_.ordinal)`: the schema then documents an integer enumeration. To document a default value of an enumeration, build the pickler with `Pickler.fromSchemaAndCodec(pickler.schema.default(ColorEnum.Green), pickler.codec)`.
+
 ## Maps, Options, collections, Either
 
 `Map[String, V]` is derived directly, as a JSON object. For other key types, provide a pickler built with `Pickler.picklerForMap`, giving both directions of the key conversion (the first is also used to document the keys in the schema):
@@ -304,6 +306,7 @@ Note that a bare `given JsonValueCodec[X]` or `given Schema[X]` for a case class
 ## Other notes
 
 * Value classes (case classes extending `AnyVal`) are serialised as the wrapped value, and documented as such.
+* Primitives, `java.time` types, `UUID`, opaque types and other types that are not case classes, enums or collections are documented by the `given Schema` in scope (e.g. tapir's built-in ones, or those of the refined / iron integrations), and written by jsoniter-scala: an opaque type as its underlying type, unless a `given JsonValueCodec` for it is in scope. Keeping a custom `given Schema` for such a type in step with its JSON is up to you; a `given Pickler` built with `Pickler.fromSchemaAndCodec` keeps both in one place.
 * Tuples are not supported: a tuple would be documented as an object and written as an array. Use a case class.
 * A `ZonedDateTime` is written as an RFC 3339 date-time with an offset only, e.g. `2024-01-01T10:00:00+01:00`: a region zone such as `[Europe/Paris]` is dropped. Both forms are read.
 * In a generic method such as `def boxed[T: Pickler] = Pickler.derived[Box[T]]`, the schema name takes `T`'s name from its pickler, so `boxed[Int]` and `boxed[String]` get different names. A pickler created with `Pickler.fromSchemaAndCodec` or `asIterable` provides only its schema's name, if any.
@@ -325,7 +328,7 @@ Up to and including tapir 1.13.x the pickler module was built on µPickle. The p
 * There are no `given` picklers for primitives, `AnyVal` classes, `java.math.BigDecimal`/`BigInteger`, `Option`, collections, `Array`, `Either` or `Map[String, _]` (`summon[Pickler[Int]]` doesn't compile). They are derived as part of `Pickler.derived`, or directly, e.g. `Pickler.derived[List[T]]`. `asOption` / `asIterable` / `asArray` remain.
 * `generic.auto.picklerForCaseClass` is renamed to `generic.auto.picklerForType`.
 * Tuples are no longer supported; use a case class.
-* `derivedEnumeration[T].apply(encode, schemaType, default)` is removed; use `defaultStringBased` or `customStringBased`.
+* `derivedEnumeration[T].apply(encode, schemaType, default)` is removed; use `defaultStringBased`, `customStringBased` or `customIntBased` (which changes both the JSON and the schema type). A default is set on the schema, see [Enumerations](#enumerations).
 * `Pickler.picklerForMap` takes the key parser as a second argument: `picklerForMap(_.toString, UUID.fromString)`.
 * `PicklerConfiguration` (and any function inside it) must be evaluable at compile time; see [Configuring pickler derivation](#configuring-pickler-derivation).
 * `Either[A, B]` is written **untagged** (the bare `A` or `B` value) instead of `[0, a]` / `[1, b]`, matching tapir's `Schema[Either]` and `Codec.eitherRight`.

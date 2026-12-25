@@ -36,7 +36,8 @@ private[pickler] object PicklerDerivationError {
   def configurationNotStatic(configExpr: String, reason: String): PicklerDerivationError = PicklerDerivationError(
     s"""The PicklerConfiguration must be known at compile time, but `$configExpr` could not be evaluated: $reason
        |Define it as an `inline given`, built from `PicklerConfiguration.default` and its `with*` methods.
-       |Functions passed to `withToEncodedName` must be single expressions, without `match` or `if`, e.g. `_.toUpperCase`.""".stripMargin
+       |Functions passed to it (e.g. to `withToEncodedName`) may use the name and library code, but not values or methods defined in the
+       |same module.""".stripMargin
   )
 
   /** A function from the `PicklerConfiguration` (`toEncodedName`, `toDiscriminatorValue`) was evaluated at compile time but threw. The

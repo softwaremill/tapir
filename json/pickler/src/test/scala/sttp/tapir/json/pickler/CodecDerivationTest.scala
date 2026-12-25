@@ -733,6 +733,18 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     )
   }
 
+  it should "evaluate configuration functions containing if and match" in {
+    given PicklerConfiguration = PicklerConfiguration.default.withToEncodedName { n =>
+      if (n == "fieldA") "a"
+      else
+        n match {
+          case "fieldB" => "b"
+          case other    => other
+        }
+    }
+    roundTrip(Pickler.derived[FlatClass], FlatClass(1, "x"), """{"a":1,"b":"x"}""")
+  }
+
   it should "use a configuration defined as an inline given in an object compiled in the same run" in {
     import ConfigFixtures.inlineSnakeCase
     Pickler.derived[TopClass].toCodec.encode(TopClass("a", InnerClass(1))) shouldBe """{"field_a":"a","field_b":{"field_a11":1}}"""
