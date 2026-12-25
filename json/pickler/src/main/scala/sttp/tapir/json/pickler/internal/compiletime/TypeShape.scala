@@ -32,6 +32,7 @@ private[pickler] trait TypeShape { this: MacroCommons & StdExtensions =>
     lazy val ZonedDateTimeT: Type[java.time.ZonedDateTime] = Type.of[java.time.ZonedDateTime]
     lazy val EitherCtor: Type.Ctor2[Either] = Type.Ctor2.of[Either]
     def CodecOf[A: Type]: Type[JsonValueCodec[A]] = Type.of[JsonValueCodec[A]]
+    lazy val AnyT: Type[Any] = Type.of[Any]
     lazy val OptionAnyT: Type[Option[Any]] = Type.of[Option[Any]]
     lazy val IterableAnyT: Type[Iterable[Any]] = Type.of[Iterable[Any]]
     lazy val IteratorAnyT: Type[Iterator[Any]] = Type.of[Iterator[Any]]
@@ -196,6 +197,17 @@ private[pickler] trait TypeShape { this: MacroCommons & StdExtensions =>
   def hasSealedParent[A: Type]: Boolean = Type[A].baseClasses.exists { base =>
     import base.Underlying as Base
     !(Base =:= Type[A]) && UntypedType.fromTyped[Base].isSealed
+  }
+
+  /** A call to the Scala default of a constructor parameter, if it has one. */
+  def scalaDefaultExpr(param: Parameter): Option[Expr[Any]] = {
+    implicit val AnyT: Type[Any] = ShapeTypes.AnyT
+    def call(method: Method): Option[UntypedExpr] = method match {
+      case result: Method.Result[?]   => result.build().toOption.map(_.asUntyped)
+      case values: Method.ApplyValues => call(values(Map.empty))
+      case _                          => None
+    }
+    param.defaultValue.flatMap(call).map(_.asTyped[Any])
   }
 
   def isSingleton[A: Type]: Boolean = SingletonValue.parse[A].toEither.isRight

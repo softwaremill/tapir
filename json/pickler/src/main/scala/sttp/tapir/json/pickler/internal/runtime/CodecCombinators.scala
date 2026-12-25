@@ -126,6 +126,9 @@ object CodecCombinators {
       }
     }
 
+  /** Whether every value is `None`: the `Option` defaults of a case class, which decide how its `None`s are written. */
+  def allNone(defaults: List[Any]): Boolean = defaults.forall(_ == None)
+
   /** A bare string per value, chosen by `encode`; decoding uses the reverse mapping, built once. */
   def stringEnum[T](values: List[T], encode: T => String): JsonValueCodec[T] = {
     val encoded: Map[T, String] = values.map(v => v -> encode(v)).toMap

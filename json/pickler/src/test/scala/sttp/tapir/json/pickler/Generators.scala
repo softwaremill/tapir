@@ -140,6 +140,10 @@ object Generators {
   given Arbitrary[ClassWithValues] = Arbitrary(
     for (id <- Gen.uuid; name <- genString; age <- Arbitrary.arbitrary[Int]) yield ClassWithValues(UserId(id), UserName(name), age)
   )
+  given Arbitrary[CodecFixtures.ClassWithSomeDefault] = Arbitrary(
+    for (c <- Gen.option(Arbitrary.arbitrary[Int]); n <- Gen.option(genString); id <- Arbitrary.arbitrary[Int])
+      yield CodecFixtures.ClassWithSomeDefault(c, n, id)
+  )
   given Arbitrary[ClassWithScalaDefault] = Arbitrary(for (a <- genString; b <- genString) yield ClassWithScalaDefault(a, b))
 
   given Arbitrary[ErrorCode] = Arbitrary(

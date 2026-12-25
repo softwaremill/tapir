@@ -272,7 +272,7 @@ given Pickler[Map[UUID, Book]] = Pickler.picklerForMap(_.toString, UUID.fromStri
 val pLibrary = Pickler.derived[Library]
 ```
 
-Fields of type `Option[T]` are serialised as the direct value `T`, and skipped if the value is `None`. This default behavior can be changed by setting `.withTransientNone(false)` in `PicklerConfiguration`, which results in serialising `None` as `null`. Empty collections are always written (as `[]`). Unknown fields in the JSON are skipped when decoding.
+Fields of type `Option[T]` are serialised as the direct value `T`, and skipped if the value is `None`. This default behavior can be changed by setting `.withTransientNone(false)` in `PicklerConfiguration`, which results in serialising `None` as `null`. A class with an `Option` field whose Scala default is not `None` (e.g. `count: Option[Int] = Some(3)`) writes `None` as `null` in all its `Option` fields: a missing field is read as its default, while `null` is read as `None`. Empty collections are always written (as `[]`). Unknown fields in the JSON are skipped when decoding.
 
 `Either[A, B]` is written as the bare `A` or `B` value (there is no tag), matching tapir's own `Schema[Either[A, B]]` and the `Codec.eitherRight` convention; decoding tries `B` first, then `A`.
 

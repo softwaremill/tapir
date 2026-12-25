@@ -324,17 +324,6 @@ private[pickler] trait SchemaDerivation {
     }
   }
 
-  /** A call to the Scala default of a constructor parameter, if it has one. */
-  private def scalaDefaultExpr(param: Parameter): Option[Expr[Any]] = {
-    implicit val AnyT: Type[Any] = STypes.AnyT
-    def call(method: Method): Option[UntypedExpr] = method match {
-      case result: Method.Result[?]   => result.build().toOption.map(_.asUntyped)
-      case values: Method.ApplyValues => call(values(Map.empty))
-      case _                          => None
-    }
-    param.defaultValue.flatMap(call).map(_.asTyped[Any])
-  }
-
   /** A sealed hierarchy with at least one non-singleton leaf: a discriminated coproduct over the **leaves** (`Shape.Coproduct`), each leaf
     * paired with the discriminator value the codec writes for it.
     */

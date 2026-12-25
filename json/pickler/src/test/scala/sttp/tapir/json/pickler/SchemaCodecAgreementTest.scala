@@ -77,6 +77,7 @@ class SchemaCodecAgreementTest extends AnyFlatSpec with Matchers with ScalaCheck
     agreeUnderEveryConfiguration[TopClass2]
     agreeUnderEveryConfiguration[ClassWithValues]
     agreeUnderEveryConfiguration[ClassWithScalaDefault]
+    agreeUnderEveryConfiguration[CodecFixtures.ClassWithSomeDefault]
   }
 
   it should "hold for optional fields" in {

@@ -144,6 +144,30 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
     codec.decode("""{"fieldB":"msg205"}""") shouldBe Value(ClassWithScalaDefault("field-a-default", "msg205"))
   }
 
+  it should "write None as null in a class with an Option field whose default is not None, so that it is read back as None" in {
+    val pickler = Pickler.derived[ClassWithSomeDefault]
+    roundTrip(pickler, ClassWithSomeDefault(None, None, 1), """{"count":null,"note":null,"id":1}""")
+    roundTrip(pickler, ClassWithSomeDefault(Some(5), Some("n"), 1), """{"count":5,"note":"n","id":1}""")
+    pickler.toCodec.decode("""{"id":1}""") shouldBe Value(ClassWithSomeDefault(Some(3), None, 1))
+    SchemaJsonAgreement.mismatches(pickler.schema, ujson.read("""{"count":null,"note":null,"id":1}""")) shouldBe Nil
+  }
+
+  it should "read an empty collection back as empty, also when the field's default is not empty" in {
+    roundTrip(Pickler.derived[ClassWithListDefault], ClassWithListDefault(Nil), """{"tags":[]}""")
+    Pickler.derived[ClassWithListDefault].toCodec.decode("{}") shouldBe Value(ClassWithListDefault(List("a")))
+  }
+
+  it should "omit None in a class whose Option fields default to None" in {
+    val pickler = Pickler.derived[ClassWithNoneDefault]
+    roundTrip(pickler, ClassWithNoneDefault(None, None, 1), """{"id":1}""")
+    pickler.toCodec.decode("""{"id":1,"count":null}""") shouldBe Value(ClassWithNoneDefault(None, None, 1))
+  }
+
+  it should "write None as null in every Option field when transientNone is off, whatever the defaults" in {
+    given PicklerConfiguration = PicklerConfiguration.default.withTransientNone(false)
+    roundTrip(Pickler.derived[ClassWithNoneDefault], ClassWithNoneDefault(None, None, 1), """{"count":null,"note":null,"id":1}""")
+  }
+
   it should "work with `derives`" in {
     summon[Pickler[Book]].toCodec.encode(Book("John", "Hello")) shouldBe """{"author":"John","title":"Hello"}"""
     summon[Pickler[BookShelf]].toCodec.encode(BookShelf(List(Book("Alice", "Goodbye")))) shouldBe
@@ -731,6 +755,9 @@ object CodecFixtures {
   case class UserName(name: String) extends AnyVal
   case class ClassWithValues(id: UserId, name: UserName, age: Int)
   case class ClassWithScalaDefault(fieldA: String = "field-a-default", fieldB: String)
+  case class ClassWithSomeDefault(count: Option[Int] = Some(3), note: Option[String] = None, id: Int)
+  case class ClassWithNoneDefault(count: Option[Int] = None, note: Option[String], id: Int)
+  case class ClassWithListDefault(tags: List[String] = List("a"))
 
   sealed trait ErrorCode
   case object ErrorNotFound extends ErrorCode
