@@ -163,12 +163,12 @@ private[pickler] trait CodecDerivation {
     */
   private def codecValFor[A: Type](shape: Shape[A], env: DerivationEnv, isRoot: Boolean): MIO[List[CodecVal]] =
     shape match {
-      case Shape.JavaBigDecimal()       => MIO.pure(List(javaBigDecimalVal[A]))
-      case Shape.JavaBigInteger()       => MIO.pure(List(javaBigIntegerVal[A]))
-      case Shape.RfcDateTime()          => MIO.pure(List(rfcDateTimeVal[A]))
+      case Shape.JavaBigDecimal() => MIO.pure(List(javaBigDecimalVal[A]))
+      case Shape.JavaBigInteger() => MIO.pure(List(javaBigIntegerVal[A]))
+      case Shape.RfcDateTime()    => MIO.pure(List(rfcDateTimeVal[A]))
       // jsoniter's `make` cannot type-check the case of an enum with parameters (`RichColor.Cyan.type`) on its own. Only the root: as a
       // leaf of a hierarchy, its codec would be found by the hierarchy's `make`, which writes the discriminator itself.
-      case Shape.Singleton() if isRoot => MIO.pure(List(singletonVal[A]))
+      case Shape.Singleton() if isRoot  => MIO.pure(List(singletonVal[A]))
       case Shape.Product(_, params)     => productConfig[A](params, env).map(cfg => List(productUnit[A](params, cfg, env.config)))
       case Shape.Enumeration(_, leaves) => hierarchyConfig[A](leaves, asEnumeration = true, env).map(cfg => List(makeUnit[A](cfg)))
       case Shape.Coproduct(_, leaves)   => hierarchyConfig[A](leaves, asEnumeration = false, env).map(cfg => List(makeUnit[A](cfg)))
@@ -319,8 +319,8 @@ private[pickler] trait CodecDerivation {
     * read back as `Some(3)`. Such a class writes its `None`s as `null` instead, which jsoniter reads as `None` (a field's default only
     * replaces a *missing* `Option` field). jsoniter's `transientNone` is per `make`, hence per class, not per field.
     *
-    * Whether the defaults are `None` is decided here when they can be evaluated at compile time (a class from a dependency), and at
-    * runtime otherwise: the default of a class compiled together with the derivation can't be evaluated here, so both `make`s are emitted.
+    * Whether the defaults are `None` is decided here when they can be evaluated at compile time (a class from a dependency), and at runtime
+    * otherwise: the default of a class compiled together with the derivation can't be evaluated here, so both `make`s are emitted.
     */
   private def productUnit[A: Type](
       params: List[(String, Parameter)],
@@ -341,20 +341,20 @@ private[pickler] trait CodecDerivation {
     if (optionDefaults.isEmpty) makeUnit[A](configFor(config.transientNone))
     else if (evaluated.forall(_.isDefined)) makeUnit[A](configFor(evaluated.forall(_.contains(None))))
     else {
-          implicit val CodecA: Type[JsonValueCodec[A]] = CTypes.CodecOf[A]
-          implicit val AnyT: Type[Any] = ShapeTypes.AnyT
-          implicit val ListAnyT: Type[List[Any]] = CTypes.ListAnyT
-          val defaults = optionDefaults.foldRight(Expr.quote(List.empty[Any])) { (default, tail) =>
-            Expr.quote(Expr.splice(default) :: Expr.splice(tail))
-          }
-          val omittingNone = makeExpr[A](configFor(true))
-          val writingNull = makeExpr[A](configFor(false))
-          CodecVal.const(
-            Type[A].as_??,
-            Expr
-              .quote(if (CodecCombinators.allNone(Expr.splice(defaults))) Expr.splice(omittingNone) else Expr.splice(writingNull))
-              .asUntyped
-          )
+      implicit val CodecA: Type[JsonValueCodec[A]] = CTypes.CodecOf[A]
+      implicit val AnyT: Type[Any] = ShapeTypes.AnyT
+      implicit val ListAnyT: Type[List[Any]] = CTypes.ListAnyT
+      val defaults = optionDefaults.foldRight(Expr.quote(List.empty[Any])) { (default, tail) =>
+        Expr.quote(Expr.splice(default) :: Expr.splice(tail))
+      }
+      val omittingNone = makeExpr[A](configFor(true))
+      val writingNull = makeExpr[A](configFor(false))
+      CodecVal.const(
+        Type[A].as_??,
+        Expr
+          .quote(if (CodecCombinators.allNone(Expr.splice(defaults))) Expr.splice(omittingNone) else Expr.splice(writingNull))
+          .asUntyped
+      )
     }
   }
 

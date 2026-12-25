@@ -148,11 +148,13 @@ private[pickler] trait SchemaDerivation {
   private def deriveStructuralSchema[A: SchemaCtx]: MIO[Expr[Schema[A]]] = {
     val shape = classify[A]
     val named = shape match {
-      case Shape.Enumeration(_, leaves) => Type[A].as_?? :: leafTypes(leaves)
+      case Shape.Enumeration(_, leaves)                                        => Type[A].as_?? :: leafTypes(leaves)
       case _: Shape.Singleton[?] | _: Shape.Product[?] | _: Shape.Coproduct[?] => List(Type[A].as_??)
-      case _                                                                     => Nil
+      case _                                                                   => Nil
     }
-    Log.info(s"${Type[A].prettyPrint} classified as ${shape.getClass.getSimpleName}") >> rejectNonLiteralTypeEncodedNames(named) >> (shape match {
+    Log.info(s"${Type[A].prettyPrint} classified as ${shape.getClass.getSimpleName}") >> rejectNonLiteralTypeEncodedNames(
+      named
+    ) >> (shape match {
       case Shape.BuiltInScalar() | Shape.JavaBigDecimal() | Shape.JavaBigInteger() | Shape.RfcDateTime() | Shape.Opaque() =>
         useImplicitSchema[A]
       // tapir core declares no `Schema[Char]`, but jsoniter writes a `Char` as a one-character string. Supplying the
@@ -195,8 +197,8 @@ private[pickler] trait SchemaDerivation {
 
   /** A `given Schema[A]` with no `given Pickler[A]`, for a type whose schema is derived from its structure, is refused.
     *
-    * It would be silently ignored, and honouring it would let the documentation drift from the JSON, which the codec half still writes
-    * from the structure: a `Pickler[A]` carries both halves. `Schema.derivedSchema` (tapir's `generic.auto`) is not a user's schema.
+    * It would be silently ignored, and honouring it would let the documentation drift from the JSON, which the codec half still writes from
+    * the structure: a `Pickler[A]` carries both halves. `Schema.derivedSchema` (tapir's `generic.auto`) is not a user's schema.
     */
   private def rejectBareSchema[A: SchemaCtx]: MIO[Unit] = {
     implicit val SchemaA: Type[Schema[A]] = STypes.SchemaOf[A]

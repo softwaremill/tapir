@@ -113,7 +113,7 @@ object SchemaJsonAgreement {
               val allowed = e.possibleValues.map(v => e.encode.flatMap(_.apply(v)).map(_.toString).getOrElse(v.toString))
               if (allowed.contains(n.toLong.toString)) Nil else List(s"$path: $n is not one of the documented enumeration values $allowed")
             }
-          case other                     => List(s"$path: expected an integer, got $other")
+          case other => List(s"$path: expected an integer, got $other")
         }
       case SNumber() =>
         j match {
@@ -147,10 +147,12 @@ object SchemaJsonAgreement {
           val name = field.name.encodedName
           obj.value.get(name).toList.flatMap { value =>
             val own = if (field.schema.isOptional) List(ujson.Obj.from(obj.value.toList.filterNot(_._1 == name))) else Nil
-            own ++ omissions(field.schema, value, named).map(nested => ujson.Obj.from(obj.value.toList.map {
-              case (`name`, _) => name -> nested
-              case other       => other
-            }))
+            own ++ omissions(field.schema, value, named).map(nested =>
+              ujson.Obj.from(obj.value.toList.map {
+                case (`name`, _) => name -> nested
+                case other       => other
+              })
+            )
           }
         }
       case (c: SCoproduct[?], obj: ujson.Obj) =>

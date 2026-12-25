@@ -263,7 +263,8 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
   }
 
   it should "apply a custom discriminator value function, in the JSON and in the schema" in {
-    given PicklerConfiguration = PicklerConfiguration.default.withToDiscriminatorValue(n => n.fullName.substring(n.fullName.lastIndexOf(".") + 1).toLowerCase)
+    given PicklerConfiguration =
+      PicklerConfiguration.default.withToDiscriminatorValue(n => n.fullName.substring(n.fullName.lastIndexOf(".") + 1).toLowerCase)
     val pickler = Pickler.derived[MyCaseClass]
     roundTrip(
       pickler,
@@ -484,7 +485,8 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
   it should "refuse a given JsonValueCodec for a nested case class when no Pickler accompanies it" in {
     // jsoniter would honour the codec while the schema is still derived from the class -- exactly the drift the
     // single-expansion design exists to prevent. The user has to supply a Pickler, which carries both.
-    scala.compiletime.testing.typeCheckErrors("""
+    scala.compiletime.testing
+      .typeCheckErrors("""
       given com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[SimpleTestResult] =
         new com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[SimpleTestResult] {
           def nullValue: SimpleTestResult = null
@@ -493,28 +495,39 @@ class CodecDerivationTest extends AnyFlatSpec with Matchers {
           def encodeValue(x: SimpleTestResult, out: com.github.plokhotnyuk.jsoniter_scala.core.JsonWriter): Unit = out.writeVal(x.msg)
         }
       Pickler.derived[ClassWithMap]
-    """).map(_.message).mkString should include("Found a JsonValueCodec[sttp.tapir.json.pickler.CodecFixtures.SimpleTestResult]")
+    """)
+      .map(_.message)
+      .mkString should include("Found a JsonValueCodec[sttp.tapir.json.pickler.CodecFixtures.SimpleTestResult]")
   }
 
   it should "refuse a given JsonValueCodec for the root type too" in {
     // `JsonCodecMaker.make[A]` never looks its own type up, so such a codec would be silently ignored.
-    scala.compiletime.testing.typeCheckErrors("""
+    scala.compiletime.testing
+      .typeCheckErrors("""
       given com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec[FlatClass] = null
       Pickler.derived[FlatClass]
-    """).map(_.message).mkString should include("Found a JsonValueCodec[sttp.tapir.json.pickler.CodecFixtures.FlatClass]")
+    """)
+      .map(_.message)
+      .mkString should include("Found a JsonValueCodec[sttp.tapir.json.pickler.CodecFixtures.FlatClass]")
   }
 
   it should "refuse a given Schema for a nested or root case class when no Pickler accompanies it" in {
-    val nested = scala.compiletime.testing.typeCheckErrors("""
+    val nested = scala.compiletime.testing
+      .typeCheckErrors("""
       given sttp.tapir.Schema[SimpleTestResult] = sttp.tapir.Schema.string
       Pickler.derived[ClassWithMap]
-    """).map(_.message).mkString
+    """)
+      .map(_.message)
+      .mkString
     nested should include("Found a Schema[sttp.tapir.json.pickler.CodecFixtures.SimpleTestResult]")
     nested should include("Pickler.fromSchemaAndCodec")
-    scala.compiletime.testing.typeCheckErrors("""
+    scala.compiletime.testing
+      .typeCheckErrors("""
       given sttp.tapir.Schema[FlatClass] = sttp.tapir.Schema.string
       Pickler.derived[FlatClass]
-    """).map(_.message).mkString should include("Found a Schema[sttp.tapir.json.pickler.CodecFixtures.FlatClass]")
+    """)
+      .map(_.message)
+      .mkString should include("Found a Schema[sttp.tapir.json.pickler.CodecFixtures.FlatClass]")
   }
 
   it should "not take tapir's automatic Schema derivation for a user's Schema" in {

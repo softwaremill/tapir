@@ -25,7 +25,8 @@ trait TapirJsonJsoniter {
 
 object TapirJsonJsoniter {
 
-  /** A tapir JSON codec over a jsoniter-scala codec and a schema. Decoding failures become `DecodeResult.Error`s carrying jsoniter's message.
+  /** A tapir JSON codec over a jsoniter-scala codec and a schema. Decoding failures become `DecodeResult.Error`s carrying jsoniter's
+    * message.
     */
   def jsonCodec[T](codec: JsonValueCodec[T], schema: Schema[T], readerConfig: ReaderConfig, writerConfig: WriterConfig): JsonCodec[T] = {
     implicit val valueCodec: JsonValueCodec[T] = codec

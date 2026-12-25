@@ -101,10 +101,11 @@ object SchemaUtils {
 
     Schema[T](
       SCoproduct[T](enrichedSubtypes.toList, Some(SDiscriminator(FieldName(discriminatorField, discriminatorField), mapping))) {
-        (value: T) => {
-          val index = subtypeIndex(value)
-          if (index >= 0 && index < enrichedSubtypes.size) Some(SchemaWithValue(enrichedSubtypes(index), value)) else None
-        }
+        (value: T) =>
+          {
+            val index = subtypeIndex(value)
+            if (index >= 0 && index < enrichedSubtypes.size) Some(SchemaWithValue(enrichedSubtypes(index), value)) else None
+          }
       },
       Some(name)
     )
