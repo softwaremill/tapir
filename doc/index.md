@@ -197,6 +197,7 @@ When using AI agents, the [Scala skills](https://github.com/VirtusLab/scala-skil
    server/ziohttp
    server/zio-http4s   
    server/nima
+   server/native-io
    server/play
    server/finatra
    server/jdkhttp
