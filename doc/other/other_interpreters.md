@@ -31,3 +31,7 @@ layer that allows you to create traced http endpoints from tapir Endpoint defini
 ## Baku
 
 [Baku](https://github.com/arkida39/baku) is a Tapir extension library that allows you to easily isolate your API definitions from server and security logic for cleaner, more maintainable code. This makes it simple to share contracts across microservices without exposing the underlying implementation.
+
+## metrics4s
+
+[metrics4s](https://github.com/Sendline-now/metrics4s) is a Scala 3 library for typed Prometheus metrics. Its `metrics4s-tapir` module provides a `MetricsRequestInterceptor`, which takes the route labels from your endpoint descriptions, and a `/metrics` endpoint. More details in the [documentation](https://oss.sendline.now/metrics4s/integrations/).
