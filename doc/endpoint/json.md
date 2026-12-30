@@ -119,7 +119,7 @@ Now the above JSON object will render as
 
 ## µPickle
 
-To use [µPickle](http://www.lihaoyi.com/upickle/) add the following dependency to your project:
+To use [µPickle](https://com-lihaoyi.github.io/upickle/) add the following dependency to your project:
 
 ```scala
 "com.softwaremill.sttp.tapir" %% "tapir-json-upickle" % "@VERSION@"
