@@ -30,7 +30,7 @@ private[pickler] object DerivationSettings {
 
   val Namespace = "tapirPickler"
 
-  /** Hearth's own default (2s) fails large but legitimate derivations on a busy machine; runaway recursion is caught separately. */
+  /** Hearth's own default (10s) fails large but legitimate derivations on a busy machine; runaway recursion is caught separately. */
   val DefaultTimeout: FiniteDuration = 60.seconds
 
   private val Known = Set("timeout", "logDerivation")
