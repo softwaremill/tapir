@@ -1,7 +1,7 @@
 object Versions {
   val http4s = "0.23.39"
   val catsCore = "2.13.0"
-  val catsEffect = "3.7.1"
+  val catsEffect = "3.7.2"
   val circe = "0.14.17"
   val circeRefined = "0.15.1"
   val circeGenericExtras = "0.14.3"
