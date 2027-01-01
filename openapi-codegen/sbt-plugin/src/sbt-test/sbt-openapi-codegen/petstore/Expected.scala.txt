@@ -8,7 +8,7 @@ object TapirGeneratedEndpoints {
   import sttp.tapir.generic.auto._
   import sttp.tapir.json.circe._
   import io.circe.generic.semiauto._
-  
+
   import sttp.tapir.generated.TapirGeneratedEndpointsJsonSerdes._
   import sttp.tapir.generated.TapirGeneratedEndpointsXmlSerdes._
   import TapirGeneratedEndpointsSchemas._
@@ -19,8 +19,8 @@ object TapirGeneratedEndpoints {
   sealed trait Bearer_or_api_key_SecurityIn
   case class Api_keySecurityIn(value: String) extends Bearer_or_api_key_SecurityIn
   case class BearerSecurityIn(value: String) extends Bearer_or_api_key_SecurityIn
-  
-  
+
+
   case class CommaSeparatedValues[T](values: List[T])
   case class ExplodedValues[T](values: List[T])
   trait ExtraParamSupport[T] {
@@ -79,9 +79,9 @@ object TapirGeneratedEndpoints {
   }
   def extraCodecSupport[T <: enumeratum.EnumEntry](enumName: String, T: enumeratum.Enum[T]): ExtraParamSupport[T] =
     EnumExtraParamSupport(enumName, T)
-  
-  
-  
+
+
+
   sealed trait OrderStatus extends enumeratum.EnumEntry
   object OrderStatus extends enumeratum.Enum[OrderStatus] with enumeratum.CirceEnum[OrderStatus] {
     val values = findValues
@@ -89,7 +89,7 @@ object TapirGeneratedEndpoints {
     case object approved extends OrderStatus
     case object delivered extends OrderStatus
   }
-  
+
   sealed trait PetStatus extends enumeratum.EnumEntry
   object PetStatus extends enumeratum.Enum[PetStatus] with enumeratum.CirceEnum[PetStatus] {
     val values = findValues
@@ -137,17 +137,17 @@ object TapirGeneratedEndpoints {
     userStatus: Option[Int] = None
   )
   sealed trait StatusCodeDisambig
-  
+
   sealed trait UpdatePetBodyIn extends Product with java.io.Serializable
   case class UpdatePetBody2In(value: Array[Byte]) extends UpdatePetBodyIn
   case class UpdatePetBodyPetIn(value: Pet) extends UpdatePetBodyIn
-  
+
   sealed trait UpdatePetResponseErrCode extends StatusCodeDisambig
-  
+
   sealed trait AddPetBodyIn extends Product with java.io.Serializable
   case class AddPetBody2In(value: Array[Byte]) extends AddPetBodyIn
   case class AddPetBodyPetIn(value: Pet) extends AddPetBodyIn
-  
+
   sealed trait AddPetResponseErrCode extends StatusCodeDisambig
   type FindPetsByStatusResponse <: Seq[Pet]
   implicit val FindPetsByStatusResponseSeqDecoder: cats.xml.codec.Decoder[FindPetsByStatusResponse] = seqDecoder[Pet]("Pet", isWrapped = false).map(_.asInstanceOf[FindPetsByStatusResponse])
@@ -167,26 +167,26 @@ object TapirGeneratedEndpoints {
   sealed trait UpdatePetWithFormResponseErrCode extends StatusCodeDisambig
   sealed trait DeletePetResponseErrCode extends StatusCodeDisambig
   sealed trait UploadFileResponseErrCode extends StatusCodeDisambig
-  
+
   sealed trait PlaceOrderBodyIn extends Product with java.io.Serializable
   case class PlaceOrderBody2In(value: Array[Byte]) extends PlaceOrderBodyIn
   case class PlaceOrderBodyOption_Order_In(value: Option[Order]) extends PlaceOrderBodyIn
-  
+
   sealed trait PlaceOrderResponseErrCode extends StatusCodeDisambig
   sealed trait GetOrderByIdResponseErrCode extends StatusCodeDisambig
   sealed trait DeleteOrderResponseErrCode extends StatusCodeDisambig
-  
+
   sealed trait CreateUserBodyIn extends Product with java.io.Serializable
   case class CreateUserBody2In(value: Array[Byte]) extends CreateUserBodyIn
   case class CreateUserBodyOption_User_In(value: Option[User]) extends CreateUserBodyIn
-  
+
   sealed trait LoginUserResponseErrCode extends StatusCodeDisambig
   sealed trait GetUserByNameResponseErrCode extends StatusCodeDisambig
-  
+
   sealed trait UpdateUserBodyIn extends Product with java.io.Serializable
   case class UpdateUserBody2In(value: Array[Byte]) extends UpdateUserBodyIn
   case class UpdateUserBodyOption_User_In(value: Option[User]) extends UpdateUserBodyIn
-  
+
   sealed trait UpdateUserResponseErrCode extends StatusCodeDisambig
   sealed trait DeleteUserResponseErrCode extends StatusCodeDisambig
   case object StatusCodeDisambig400
@@ -258,7 +258,7 @@ object TapirGeneratedEndpoints {
         jsonBody[Pet].description("Successful operation"),
         xmlBody[Pet].description("Successful operation")))
       .tags(List("pet"))
-  
+
   type AddPetEndpoint = Endpoint[String, AddPetBodyIn, AddPetResponseErrCode, Pet, Any]
   lazy val addPet: AddPetEndpoint =
     endpoint
@@ -278,7 +278,7 @@ object TapirGeneratedEndpoints {
         jsonBody[Pet].description("Successful operation"),
         xmlBody[Pet].description("Successful operation")))
       .tags(List("pet"))
-  
+
   type FindPetsByStatusEndpoint = Endpoint[String, Option[FindPetsByStatusStatus], FindPetsByStatusResponseErrCode, List[Pet], Any]
   lazy val findPetsByStatus: FindPetsByStatusEndpoint =
     endpoint
@@ -294,7 +294,7 @@ object TapirGeneratedEndpoints {
         jsonBody[List[Pet]].description("successful operation"),
         xmlBody[FindPetsByStatusResponse].map(_.asInstanceOf[List[Pet]].toList)(_.asInstanceOf[FindPetsByStatusResponse]).description("successful operation")))
       .tags(List("pet"))
-  
+
   sealed trait FindPetsByStatusStatus extends enumeratum.EnumEntry
   object FindPetsByStatusStatus extends enumeratum.Enum[FindPetsByStatusStatus] with enumeratum.CirceEnum[FindPetsByStatusStatus] {
     val values = findValues
@@ -304,7 +304,7 @@ object TapirGeneratedEndpoints {
     implicit val enumCodecSupportFindPetsByStatusStatus: ExtraParamSupport[FindPetsByStatusStatus] =
       extraCodecSupport[FindPetsByStatusStatus]("FindPetsByStatusStatus", FindPetsByStatusStatus)
   }
-  
+
   type FindPetsByTagsEndpoint = Endpoint[String, List[String], FindPetsByTagsResponseErrCode, List[Pet], Any]
   lazy val findPetsByTags: FindPetsByTagsEndpoint =
     endpoint
@@ -320,7 +320,7 @@ object TapirGeneratedEndpoints {
         jsonBody[List[Pet]].description("successful operation"),
         xmlBody[FindPetsByTagsResponse].map(_.asInstanceOf[List[Pet]].toList)(_.asInstanceOf[FindPetsByTagsResponse]).description("successful operation")))
       .tags(List("pet"))
-  
+
   type GetPetByIdEndpoint = Endpoint[Bearer_or_api_key_SecurityIn, Long, GetPetByIdResponseErrCode, Pet, Any]
   lazy val getPetById: GetPetByIdEndpoint =
     endpoint
@@ -347,7 +347,7 @@ object TapirGeneratedEndpoints {
         jsonBody[Pet].description("successful operation"),
         xmlBody[Pet].description("successful operation")))
       .tags(List("pet"))
-  
+
   type UpdatePetWithFormEndpoint = Endpoint[String, (Long, Option[String], Option[String]), UpdatePetWithFormResponseErrCode, Pet, Any]
   lazy val updatePetWithForm: UpdatePetWithFormEndpoint =
     endpoint
@@ -364,7 +364,7 @@ object TapirGeneratedEndpoints {
         jsonBody[Pet].description("successful operation"),
         xmlBody[Pet].description("successful operation")))
       .tags(List("pet"))
-  
+
   type DeletePetEndpoint = Endpoint[String, (Long, Option[String]), DeletePetResponseErrCode, Unit, Any]
   lazy val deletePet: DeletePetEndpoint =
     endpoint
@@ -377,7 +377,7 @@ object TapirGeneratedEndpoints {
         oneOfVariantValueMatcher(sttp.model.StatusCode(400), emptyOutput.description("Invalid pet value").and(emptyOutputAs(StatusCodeDisambig400))){ case StatusCodeDisambig400 => true},
         oneOfVariantValueMatcher(emptyOutput.description("Unexpected error").and(statusCode.map(StatusCodeDisambigDefault(_))(_.code))){ case (_: StatusCodeDisambigDefault) => true}))
       .tags(List("pet"))
-  
+
   type UploadFileEndpoint = Endpoint[String, (Long, Option[String], sttp.capabilities.pekko.PekkoStreams.BinaryStream), UploadFileResponseErrCode, ApiResponse, sttp.capabilities.pekko.PekkoStreams]
   lazy val uploadFile: UploadFileEndpoint =
     endpoint
@@ -393,7 +393,7 @@ object TapirGeneratedEndpoints {
         oneOfVariantValueMatcher(emptyOutput.description("Unexpected error").and(statusCode.map(StatusCodeDisambigDefault(_))(_.code))){ case (_: StatusCodeDisambigDefault) => true}))
       .out(jsonBody[ApiResponse].description("successful operation"))
       .tags(List("pet"))
-  
+
   type GetInventoryEndpoint = Endpoint[String, Unit, sttp.model.StatusCode, Map[String, Int], Any]
   lazy val getInventory: GetInventoryEndpoint =
     endpoint
@@ -405,7 +405,7 @@ object TapirGeneratedEndpoints {
       .out(jsonBody[Map[String, Int]].description("successful operation"))
       .tags(List("store"))
       .attribute[SwaggerRouterControllerExtension](swaggerRouterControllerExtensionKey, "OrderController")
-  
+
   type PlaceOrderEndpoint = Endpoint[Unit, PlaceOrderBodyIn, PlaceOrderResponseErrCode, Order, Any]
   lazy val placeOrder: PlaceOrderEndpoint =
     endpoint
@@ -423,7 +423,7 @@ object TapirGeneratedEndpoints {
       .out(jsonBody[Order].description("successful operation"))
       .tags(List("store"))
       .attribute[SwaggerRouterControllerExtension](swaggerRouterControllerExtensionKey, "OrderController")
-  
+
   type GetOrderByIdEndpoint = Endpoint[Unit, Long, GetOrderByIdResponseErrCode, Order, Any]
   lazy val getOrderById: GetOrderByIdEndpoint =
     endpoint
@@ -439,7 +439,7 @@ object TapirGeneratedEndpoints {
         xmlBody[Order].description("successful operation")))
       .tags(List("store"))
       .attribute[SwaggerRouterControllerExtension](swaggerRouterControllerExtensionKey, "OrderController")
-  
+
   type DeleteOrderEndpoint = Endpoint[Unit, Long, DeleteOrderResponseErrCode, Unit, Any]
   lazy val deleteOrder: DeleteOrderEndpoint =
     endpoint
@@ -452,7 +452,7 @@ object TapirGeneratedEndpoints {
         oneOfVariantValueMatcher(emptyOutput.description("Unexpected error").and(statusCode.map(StatusCodeDisambigDefault(_))(_.code))){ case (_: StatusCodeDisambigDefault) => true}))
       .tags(List("store"))
       .attribute[SwaggerRouterControllerExtension](swaggerRouterControllerExtensionKey, "OrderController")
-  
+
   type CreateUserEndpoint = Endpoint[Unit, CreateUserBodyIn, sttp.model.StatusCode, User, Any]
   lazy val createUser: CreateUserEndpoint =
     endpoint
@@ -469,7 +469,7 @@ object TapirGeneratedEndpoints {
         xmlBody[User].description("successful operation")))
       .tags(List("user"))
       .attribute[SwaggerRouterControllerExtension](swaggerRouterControllerExtensionKey, "UserController")
-  
+
   type CreateUsersWithListInputEndpoint = Endpoint[Unit, Option[List[User]], sttp.model.StatusCode, User, Any]
   lazy val createUsersWithListInput: CreateUsersWithListInputEndpoint =
     endpoint
@@ -483,7 +483,7 @@ object TapirGeneratedEndpoints {
         xmlBody[User].description("Successful operation")))
       .tags(List("user"))
       .attribute[SwaggerRouterControllerExtension](swaggerRouterControllerExtensionKey, "UserController")
-  
+
   type LoginUserEndpoint = Endpoint[Unit, (Option[String], Option[String]), LoginUserResponseErrCode, (String, Option[Int], Option[java.time.Instant]), Any]
   lazy val loginUser: LoginUserEndpoint =
     endpoint
@@ -499,7 +499,7 @@ object TapirGeneratedEndpoints {
         xmlBody[String].description("successful operation"),
         jsonBody[String].description("successful operation")).and(header[Option[Int]]("X-Rate-Limit").description("calls per hour allowed by the user")).and(header[Option[java.time.Instant]]("X-Expires-After").description("date in UTC when token expires")))
       .tags(List("user"))
-  
+
   type LogoutUserEndpoint = Endpoint[Unit, Unit, sttp.model.StatusCode, Unit, Any]
   lazy val logoutUser: LogoutUserEndpoint =
     endpoint
@@ -508,7 +508,7 @@ object TapirGeneratedEndpoints {
       .in(("user" / "logout"))
       .errorOut(statusCode.description("Unexpected error"))
       .tags(List("user"))
-  
+
   type GetUserByNameEndpoint = Endpoint[Unit, String, GetUserByNameResponseErrCode, User, Any]
   lazy val getUserByName: GetUserByNameEndpoint =
     endpoint
@@ -523,7 +523,7 @@ object TapirGeneratedEndpoints {
         jsonBody[User].description("successful operation"),
         xmlBody[User].description("successful operation")))
       .tags(List("user"))
-  
+
   type UpdateUserEndpoint = Endpoint[Unit, (String, UpdateUserBodyIn), UpdateUserResponseErrCode, Unit, Any]
   lazy val updateUser: UpdateUserEndpoint =
     endpoint
@@ -540,7 +540,7 @@ object TapirGeneratedEndpoints {
         oneOfVariantValueMatcher(emptyOutput.description("Unexpected error").and(statusCode.map(StatusCodeDisambigDefault(_))(_.code))){ case (_: StatusCodeDisambigDefault) => true}))
       .tags(List("user"))
       .attribute[SwaggerRouterControllerExtension](swaggerRouterControllerExtensionKey, "UserController")
-  
+
   type DeleteUserEndpoint = Endpoint[Unit, String, DeleteUserResponseErrCode, Unit, Any]
   lazy val deleteUser: DeleteUserEndpoint =
     endpoint
@@ -552,15 +552,15 @@ object TapirGeneratedEndpoints {
         oneOfVariantValueMatcher(sttp.model.StatusCode(404), emptyOutput.description("User not found").and(emptyOutputAs(StatusCodeDisambig404))){ case StatusCodeDisambig404 => true},
         oneOfVariantValueMatcher(emptyOutput.description("Unexpected error").and(statusCode.map(StatusCodeDisambigDefault(_))(_.code))){ case (_: StatusCodeDisambigDefault) => true}))
       .tags(List("user"))
-  
-  
+
+
   lazy val generatedEndpoints = List(updatePet, addPet, findPetsByStatus, findPetsByTags, getPetById, updatePetWithForm, deletePet, uploadFile, getInventory, placeOrder, getOrderById, deleteOrder, createUser, createUsersWithListInput, loginUser, logoutUser, getUserByName, updateUser, deleteUser)
-  
-  
+
+
   object Servers {
     import sttp.model.Uri.UriContext
-  
+
     val `https://petstore3.swagger.io/api/v3`: sttp.model.Uri = uri"https://petstore3.swagger.io/api/v3"
-  
+
   }
 }

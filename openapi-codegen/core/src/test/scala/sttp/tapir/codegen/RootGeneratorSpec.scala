@@ -362,6 +362,21 @@ class RootGeneratorSpec extends CompileCheckTestBase {
     }
   }
 
+  it should "not leave whitespace at the end of any generated line" in {
+    val files = genMap(TestHelpers.myBookshopDoc, useHeadTagForObjectNames = false, jsonSerdeLib = "circe")
+    files should not be empty
+    files.foreach { case (name, body) =>
+      withClue(s"in $name: ") {
+        body.linesIterator.filter(line => line.nonEmpty && line.last.isWhitespace).toList shouldBe Nil
+      }
+    }
+  }
+
+  it should "only strip whitespace from the end of lines" in {
+    RootGenerator.stripTrailingWhitespace("object A {  \n\t\n  val a = \" b \" \t\n\n}\n") shouldBe
+      "object A {\n\n  val a = \" b \"\n\n}\n"
+  }
+
   Seq("circe", "jsoniter", "zio") foreach testJsonLib
   Seq("circe", "jsoniter") foreach testInlineDeclarations
 }

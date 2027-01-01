@@ -8,15 +8,15 @@ object TapirGeneratedEndpoints {
   import sttp.tapir.generic.auto._
   import sttp.tapir.json.zio._
   import zio.json._
-  
+
   import sttp.tapir.generated.TapirGeneratedEndpointsJsonSerdes._
   import TapirGeneratedEndpointsSchemas._
 
 
-  
-  
-  
-  
+
+
+
+
   case class CommaSeparatedValues[T](values: List[T])
   case class ExplodedValues[T](values: List[T])
   trait ExtraParamSupport[T] {
@@ -57,13 +57,13 @@ object TapirGeneratedEndpoints {
   type ByteString <: Array[Byte]
   implicit def toByteString(ba: Array[Byte]): ByteString = ba.asInstanceOf[ByteString]
 
-  
+
   sealed trait ADTWithDiscriminator
   sealed trait ADTWithDiscriminatorNoMapping
   sealed trait ADTWithoutDiscriminator
-  
+
   type ListType = List[String]
-  
+
   sealed trait AnEnum extends enumeratum.EnumEntry
   object AnEnum extends enumeratum.Enum[AnEnum] {
     val values = findValues
@@ -121,7 +121,7 @@ object TapirGeneratedEndpoints {
     e: Option[AnEnum] = None,
     absent: Option[String] = None
   ) extends ADTWithoutDiscriminator
-  
+
   sealed trait Aardvark
   case class AardvarkUUID(v: java.util.UUID) extends Aardvark
   case class AardvarkDate(v: java.time.LocalDate) extends Aardvark
@@ -195,7 +195,7 @@ object TapirGeneratedEndpoints {
       .out(oneOf[DeleteInlineSimpleObjectResponseCode](
         oneOfVariantValueMatcher(sttp.model.StatusCode(200), emptyOutput.description("empty response 1").and(emptyOutputAs(StatusCodeDisambig200))){ case StatusCodeDisambig200 => true},
         oneOfVariantValueMatcher(sttp.model.StatusCode(201), emptyOutput.description("empty response 2").and(emptyOutputAs(StatusCodeDisambig201))){ case StatusCodeDisambig201 => true}))
-  
+
   type PatchInlineSimpleObjectEndpoint = Endpoint[Unit, Option[ListType], ListType, ListType, Any]
   lazy val patchInlineSimpleObject: PatchInlineSimpleObjectEndpoint =
     endpoint
@@ -204,7 +204,7 @@ object TapirGeneratedEndpoints {
       .in(jsonBody[Option[ListType]].description("list type in"))
       .errorOut(jsonBody[ListType].description("list type error").and(statusCode(sttp.model.StatusCode(400))))
       .out(jsonBody[ListType].description("list type out"))
-  
+
   type PostUniqueItemsEndpoint = Endpoint[Unit, Option[HasASet], Unit, HasASet, Any]
   lazy val postUniqueItems: PostUniqueItemsEndpoint =
     endpoint
@@ -212,7 +212,7 @@ object TapirGeneratedEndpoints {
       .in(("unique-items"))
       .in(jsonBody[Option[HasASet]])
       .out(jsonBody[HasASet].description("OK"))
-  
+
   type PostWrappedOneOfEndpoint = Endpoint[Unit, Option[Aardvark], Unit, Aardvark, Any]
   lazy val postWrappedOneOf: PostWrappedOneOfEndpoint =
     endpoint
@@ -220,15 +220,15 @@ object TapirGeneratedEndpoints {
       .in(("wrapped-one-of"))
       .in(jsonBody[Option[Aardvark]])
       .out(jsonBody[Aardvark].description("OK"))
-  
-  
+
+
   lazy val generatedEndpoints = List(putAdtTest, postAdtTest, putInlineSimpleObject, postInlineSimpleObject, deleteInlineSimpleObject, patchInlineSimpleObject, postUniqueItems, postWrappedOneOf)
-  
-  
+
+
   object Servers {
     import sttp.model.Uri.UriContext
-  
+
     val `/v3`: sttp.model.Uri = uri"/v3"
-  
+
   }
 }

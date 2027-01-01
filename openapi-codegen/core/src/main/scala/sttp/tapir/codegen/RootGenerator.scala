@@ -375,7 +375,7 @@ object RootGenerator {
     val allFiles = taggedObjs ++ jsonSerdeObj.map(s"${objName}JsonSerdes" -> _) ++ xmlSerdeObj.map(s"${objName}XmlSerdes" -> _) ++
       validationObj ++ schemaObjs ++ modelFiles ++ maybeModelPackage.map("models.package" -> _) + (objName -> mainObj)
     GenerationInfo(
-      allFiles,
+      allFiles.map { case (name, body) => name -> stripTrailingWhitespace(body) },
       GenerationMeta(
         schemaObjs.map(_._1),
         validationObj.isDefined,
@@ -390,6 +390,13 @@ object RootGenerator {
       )
     )
   }
+
+  private val trailingWhitespace = "(?m)[ \\t]+$".r
+
+  /** Removes the whitespace at the end of each line. Whatever comes from the document is escaped onto a single line, so no string
+    * literal spans lines, and the whitespace is never significant.
+    */
+  private[codegen] def stripTrailingWhitespace(code: String): String = trailingWhitespace.replaceAllIn(code, "")
 
   private[codegen] def imports(jsonSerdeLib: JsonSerdeLib.JsonSerdeLib): String = {
     val jsonImports = jsonSerdeLib match {

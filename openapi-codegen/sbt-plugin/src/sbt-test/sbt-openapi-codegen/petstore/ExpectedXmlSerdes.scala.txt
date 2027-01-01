@@ -119,7 +119,7 @@ object TapirGeneratedEndpointsXmlSerdes {
   implicit lazy val CategoryXmlTypeInterpreter: XmlTypeInterpreter[Category] = XmlTypeInterpreter.auto[Category]((_, _) => false, (_, _) => false)
   implicit lazy val CategoryXmlDecoder: Decoder[Category] = deriveConfiguredDecoder[Category]
   implicit lazy val CategoryXmlEncoder: Encoder[Category] = deriveConfiguredEncoder[Category]
-  
+
   implicit lazy val OrderStatusXmlTypeInterpreter: XmlTypeInterpreter[OrderStatus] = XmlTypeInterpreter.auto[OrderStatus]((_, _) => false, (_, _) => false)
   implicit lazy val OrderStatusXmlDecoder: Decoder[OrderStatus] = deriveConfiguredDecoder[OrderStatus]
   implicit lazy val OrderStatusXmlEncoder: Encoder[OrderStatus] = deriveConfiguredEncoder[OrderStatus]
@@ -134,7 +134,7 @@ object TapirGeneratedEndpointsXmlSerdes {
     implicit val OrderStatusOptionEncoder: Encoder[Option[OrderStatus]] = optionEncoder[OrderStatus](OrderStatusEncoder)
     deriveConfiguredEncoder[Order]
   }
-  
+
   implicit lazy val PetStatusXmlTypeInterpreter: XmlTypeInterpreter[PetStatus] = XmlTypeInterpreter.auto[PetStatus]((_, _) => false, (_, _) => false)
   implicit lazy val PetStatusXmlDecoder: Decoder[PetStatus] = deriveConfiguredDecoder[PetStatus]
   implicit lazy val PetStatusXmlEncoder: Encoder[PetStatus] = deriveConfiguredEncoder[PetStatus]

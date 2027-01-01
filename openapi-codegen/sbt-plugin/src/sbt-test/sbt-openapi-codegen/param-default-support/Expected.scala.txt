@@ -8,15 +8,15 @@ object TapirGeneratedEndpoints {
   import sttp.tapir.generic.auto._
   import sttp.tapir.json.circe._
   import io.circe.generic.semiauto._
-  
+
   import sttp.tapir.generated.TapirGeneratedEndpointsJsonSerdes._
   import TapirGeneratedEndpointsSchemas._
 
 
-  
-  
-  
-  
+
+
+
+
   case class CommaSeparatedValues[T](values: List[T])
   case class ExplodedValues[T](values: List[T])
   trait ExtraParamSupport[T] {
@@ -75,9 +75,9 @@ object TapirGeneratedEndpoints {
   }
   def extraCodecSupport[T <: enumeratum.EnumEntry](enumName: String, T: enumeratum.Enum[T]): ExtraParamSupport[T] =
     EnumExtraParamSupport(enumName, T)
-  
-  
-  
+
+
+
   sealed trait Genre extends enumeratum.EnumEntry
   object Genre extends enumeratum.Enum[Genre] with enumeratum.CirceEnum[Genre] {
     val values = findValues
@@ -112,7 +112,7 @@ object TapirGeneratedEndpoints {
       .in(query[Int]("queryParamRef").description("Some query param").default(48))
       .errorOut(stringBody.description("").and(statusCode(sttp.model.StatusCode(400))))
       .out(jsonBody[Book].description(""))
-  
+
   sealed trait CreateBookFormat extends enumeratum.EnumEntry
   object CreateBookFormat extends enumeratum.Enum[CreateBookFormat] with enumeratum.CirceEnum[CreateBookFormat] {
     val values = findValues
@@ -121,8 +121,8 @@ object TapirGeneratedEndpoints {
     implicit val enumCodecSupportCreateBookFormat: ExtraParamSupport[CreateBookFormat] =
       extraCodecSupport[CreateBookFormat]("CreateBookFormat", CreateBookFormat)
   }
-  
-  
+
+
   lazy val generatedEndpoints = List(createBook)
 
 }
