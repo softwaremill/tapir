@@ -379,6 +379,13 @@ object OutComponent {
                   maybeBodyType,
                   inlineDefn1
                 )
+              } else if (!noHeaders) {
+                val matchBody = if (maybeHeaderTypeImpls.isDefined) "_" else maybeBodyType.map("_: " + _).getOrElse("_")
+                (
+                  s"oneOfVariantValueMatcher($maybeCode$decl$maybeStrict$h){ case ${matchBodyAndHeaders(matchBody)} => true }",
+                  maybeBodyType,
+                  inlineDefn1
+                )
               } else
                 (
                   s"oneOfVariant${maybeBodyType.map(s => s"[${bodyAndHeaderTypes(s)}]").getOrElse("")}($maybeCode$decl$maybeStrict$h)",
@@ -528,11 +535,13 @@ object OutComponent {
           case ((s, c), _) if s.isEmpty && noHeaders =>
             val objName = statusCodeDisambigObjectName(c)
             if (c == "default")
-              (s"statusCode.map($objName(_))(_.code)", "", Seq.empty[String], s"$objName")
+              (s"statusCode.map($objName(_))(_.code)", "", Seq.empty[String], objName)
             else (s"emptyOutputAs($objName)", "", Seq.empty[String], s"$objName.type")
           case ((s, c), _) if s.isEmpty =>
             val objName = s"$traitName$c"
-            (s"emptyOutputAs($objName)", s"case object $objName extends $traitName", Seq.empty[String], s"$objName.type")
+            if (c == "default")
+              (s"statusCode.map(c => $objName(c.code))(c => sttp.model.StatusCode(c.code))",  s"case class $objName(code: Int) extends $traitName", Seq.empty[String], objName)
+            else (s"emptyOutputAs($objName)", s"case object $objName extends $traitName", Seq.empty[String], s"$objName.type")
           case ((s, c), names) =>
             val className = s"$traitName$c"
             val (headerDefns, headerInlineEnums, headerTypes) = s.unzip3

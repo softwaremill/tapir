@@ -404,8 +404,48 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/FooOrStringOrInt'
+  '/error-variants':
+    get:
+      operationId: error-variants
+      responses:
+        '200':
+          description: this is ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pet'
+        '401':
+          $ref: '#/components/responses/AuthenticationChallenge'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/GenericError'
 
 components:
+  responses:
+    AuthenticationChallenge:
+      description: Auth challenge - cf https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Authentication
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/EmptyObject'
+      headers:
+        WWW-Authenticate:
+          required: true
+          schema:
+            type: string
+    Forbidden:
+      description: Auth provided but insufficient
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/EmptyObject'
+    GenericError:
+      description: Some other error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
   parameters:
     redirectHeader:
       in: header
@@ -469,6 +509,24 @@ components:
         - $ref: '#/components/schemas/SubtypeWithoutD1'
         - $ref: '#/components/schemas/SubtypeWithoutD2'
         - $ref: '#/components/schemas/SubtypeWithoutD3'
+    EmptyObject:
+      title: EmptyObject
+      type: object
+      properties: { }
+    ErrorResponse:
+      title: EmptyObject
+      type: object
+      properties:
+        reason:
+          type: string
+      required:
+        - reason
+    ErrorVariant:
+      title: ErrorVariant
+      description: never returned top-level; declared to help unify the error response types
+      oneOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - $ref: '#/components/schemas/EmptyObject'
     SubtypeWithoutD1:
       type: object
       required:

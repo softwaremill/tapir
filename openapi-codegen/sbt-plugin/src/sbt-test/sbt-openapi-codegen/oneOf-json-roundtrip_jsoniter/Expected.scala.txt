@@ -88,6 +88,7 @@ object TapirGeneratedEndpoints {
   sealed trait ADTWithDiscriminator
   sealed trait ADTWithDiscriminatorNoMapping
   sealed trait ADTWithoutDiscriminator
+  sealed trait ErrorVariant
   sealed trait PostInlineDeclarationsRequestCredentials { def `type`: String }
   sealed trait PostInlineDeclarationsResponseCredentials { def `type`: String }
 
@@ -141,6 +142,12 @@ object TapirGeneratedEndpoints {
     id: Option[Long] = None,
     name: Option[String] = None
   )
+  case class EmptyObject (
+
+  ) extends ErrorVariant
+  case class ErrorResponse (
+    reason: String
+  ) extends ErrorVariant
   case class HasASet (
     setA: Set[String],
     setB: Option[Set[Int]] = None
@@ -266,11 +273,11 @@ object TapirGeneratedEndpoints {
   sealed trait DeleteRedirectTestResponseHeader
   case class DeleteRedirectTestResponseHeader307(redirectHeader: String, secondHeader: String) extends DeleteRedirectTestResponseHeader
   case object DeleteRedirectTestResponseHeader204 extends DeleteRedirectTestResponseHeader
+
   sealed trait PutInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
   sealed trait DeleteInlineSimpleObjectResponseCode extends StatusCodeDisambig
   sealed trait DeleteInlineSimpleObjectResponseErrCode extends StatusCodeDisambig
 
-  
   sealed trait PostCustomContentNegotiationBodyIn extends Product with java.io.Serializable
   case class PostCustomContentNegotiationBody0In(value: sttp.capabilities.pekko.PekkoStreams.BinaryStream) extends PostCustomContentNegotiationBodyIn
   case class PostCustomContentNegotiationBody1In(value: sttp.capabilities.pekko.PekkoStreams.BinaryStream) extends PostCustomContentNegotiationBodyIn
@@ -307,6 +314,11 @@ object TapirGeneratedEndpoints {
     override def `text/csv`: () => String = () => value
   }
 
+  sealed trait ErrorVariantsResponseErrHeader
+  case class ErrorVariantsResponseErrHeader401(`WWW-Authenticate`: String) extends ErrorVariantsResponseErrHeader
+  case class ErrorVariantsResponseErrHeaderdefault(code: Int) extends ErrorVariantsResponseErrHeader
+  case object ErrorVariantsResponseErrHeader403 extends ErrorVariantsResponseErrHeader
+
   case object StatusCodeDisambig200
     extends DeleteInlineSimpleObjectResponseCode
   case object StatusCodeDisambig201
@@ -318,6 +330,7 @@ object TapirGeneratedEndpoints {
     with PutInlineSimpleObjectResponseErrCode
   case object StatusCodeDisambig402
     extends DeleteInlineSimpleObjectResponseErrCode
+
 
 
   type PutAdtTestEndpoint = Endpoint[Unit, ADTWithoutDiscriminator, Unit, ADTWithoutDiscriminator, Any]
@@ -508,9 +521,21 @@ object TapirGeneratedEndpoints {
       .in(("wrapped-one-of"))
       .in(jsonBody[Option[Aardvark]])
       .out(jsonBody[Aardvark].description("OK"))
+
+  type ErrorVariantsEndpoint = Endpoint[Unit, Unit, (ErrorVariant, ErrorVariantsResponseErrHeader), Pet, Any]
+  lazy val errorVariants: ErrorVariantsEndpoint =
+    endpoint
+      .name("error-variants")
+      .get
+      .in(("error-variants"))
+      .errorOut(oneOf[(ErrorVariant, ErrorVariantsResponseErrHeader)](
+        oneOfVariantValueMatcher(sttp.model.StatusCode(401), jsonBody[EmptyObject].description("Auth challenge - cf https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Authentication").and(header[String]("WWW-Authenticate").map(ErrorVariantsResponseErrHeader401(_))(_.`WWW-Authenticate`))){ case (_, (_: ErrorVariantsResponseErrHeader401)) => true },
+        oneOfVariantValueMatcher(sttp.model.StatusCode(403), jsonBody[EmptyObject].description("Auth provided but insufficient").and(emptyOutputAs(ErrorVariantsResponseErrHeader403))){ case (_, ErrorVariantsResponseErrHeader403) => true },
+        oneOfVariantValueMatcher(jsonBody[ErrorResponse].description("Some other error").and(statusCode.map(c => ErrorVariantsResponseErrHeaderdefault(c.code))(c => sttp.model.StatusCode(c.code)))){ case (_, ErrorVariantsResponseErrHeaderdefault) => true }))
+      .out(jsonBody[Pet].description("this is ok"))
+
   
-  
-  lazy val generatedEndpoints = List(putAdtTest, postAdtTest, getDynamicContentTypeTest, getOneofOptionTest, getRedirectTest, putRedirectTest, deleteRedirectTest, postGenericJson, postXmlEndpoint, postInlineDeclarations, putInlineSimpleObject, postInlineSimpleObject, deleteInlineSimpleObject, patchInlineSimpleObject, postCustomContentNegotiation, putCustomContentTypes, postCustomContentTypes, postUniqueItems, putWrappedOneOf, postWrappedOneOf)
+  lazy val generatedEndpoints = List(putAdtTest, postAdtTest, getDynamicContentTypeTest, getOneofOptionTest, getRedirectTest, putRedirectTest, deleteRedirectTest, postGenericJson, postXmlEndpoint, postInlineDeclarations, putInlineSimpleObject, postInlineSimpleObject, deleteInlineSimpleObject, patchInlineSimpleObject, postCustomContentNegotiation, putCustomContentTypes, postCustomContentTypes, postUniqueItems, putWrappedOneOf, postWrappedOneOf, errorVariants)
 
   
   object Servers {
