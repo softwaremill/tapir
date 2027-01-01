@@ -8,7 +8,7 @@ object Versions {
   val circeYaml = "0.15.2"
   val helidon = "4.0.10"
   val sttp = "3.11.1"
-  val sttp4 = "4.1.6"
+  val sttp4 = "4.2.0"
   val sttpModel = "1.9.2"
   val sttpShared = "1.6.0"
   val sttpApispec = "0.12.1"
