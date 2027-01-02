@@ -30,7 +30,9 @@ private[nima] case class NimaServerRequest(r: JavaNimaServerRequest, attributes:
     val path = emptyIfNull(r.path().rawPath())
     val rawQuery = emptyIfNull(r.query().rawValue())
     val query = if (rawQuery.isEmpty) rawQuery else "?" + rawQuery
-    val fragment = emptyIfNull(r.prologue().fragment().rawValue())
+    // since Helidon 4.1.4, reading the value of an empty fragment throws an exception
+    val uriFragment = r.prologue().fragment()
+    val fragment = if (uriFragment.hasValue()) "#" + uriFragment.rawValue() else ""
     // an http(s) uri must have a host, so with an empty Host header the uri is relative
     val schemeAndHost = if (authority.isEmpty) "" else s"$protocol://$authority"
     Uri.unsafeParse(s"$schemeAndHost$path$query$fragment")
