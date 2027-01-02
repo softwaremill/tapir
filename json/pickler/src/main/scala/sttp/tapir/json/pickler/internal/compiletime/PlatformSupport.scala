@@ -70,40 +70,8 @@ private[pickler] trait PlatformSupport { this: MacroCommons =>
   protected def enumCaseName[A: Type](encodedName: Option[String]): String =
     encodedName.getOrElse(tapirFullName[A].split('.').last)
 
-  /** `{ implicit lazy val n1: T1 = e1; ...; body(refs) }` where `refs` are references to the vals, in order.
-    *
-    * `implicit` because jsoniter finds codecs for nested types through `Implicits.search` and nothing else; `lazy` so that mutually
-    * recursive codecs can refer to each other regardless of declaration order. Each right-hand side is built from the same `refs`, so a
-    * hand-written combinator (`Either`) can name its sibling codecs directly rather than through an implicit search that happens at *our*
-    * expansion time, when the vals do not exist yet.
-    */
-  protected def implicitLazyVals[Out: Type](vals: List[(String, UntypedType, List[UntypedExpr] => UntypedExpr)])(
-      body: List[UntypedExpr] => Expr[Out]
-  ): Expr[Out]
-
-  /** `f(a)` with the lambda inlined, when `f` is a lambda literal: `((x: A) => body)(a)` becomes `body[x := a]`.
-    *
-    * Hearth's `semiEval` can evaluate a method-call tree but not apply a lambda it has evaluated (it materialises lambdas as reflective
-    * proxies), so `oneOfUsingField` reduces the application first and evaluates the body. Returns the plain application when `f` is not a
-    * literal lambda.
-    */
-  protected def betaReduce[A: Type, B: Type](f: Expr[A => B], a: Expr[A]): Expr[B]
-
-  /** A string interpolation over constants, folded: `s"code-${200}"` gives `"code-200"`.
-    *
-    * Covers the one shape Hearth's `semiEval` does not (`StringContext.apply(parts*).s(args*)`, a varargs call on a varargs-constructed
-    * receiver), which happens to be how `oneOfUsingField`'s `asString` is usually written. `None` for anything else.
-    */
-  protected def constantInterpolation(expr: Expr[String]): Option[String]
-
-  /** Follow a stable reference (`Ident`/`Select` of a `val`/`given`) to its right-hand side, when the definition's tree is available in
-    * this compilation run. `None` when `expr` is not such a reference or the tree is not retained (definitions from other compilation units
-    * need `-Yretain-trees`).
-    */
-  protected def dereferenceStable[A: Type](expr: Expr[A]): Option[Expr[A]]
-
   /** Whether `expr`, a summoned pickler, comes from `derives Pickler` or is a `Pickler.derived` call, possibly expanded or behind a given
-    * whose tree is available (see [[dereferenceStable]]).
+    * whose tree is available.
     */
   protected def isDerivedPickler(expr: UntypedExpr): Boolean
 }

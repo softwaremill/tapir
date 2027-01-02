@@ -1,6 +1,6 @@
 package sttp.tapir.json.pickler
 
-import com.github.plokhotnyuk.jsoniter_scala.core.{JsonValueCodec, ReaderConfig}
+import com.github.plokhotnyuk.jsoniter_scala.core.{JsonValueCodec, ReaderConfig, WriterConfig}
 import sttp.tapir.Codec.JsonCodec
 import sttp.tapir.Schema
 
@@ -35,10 +35,13 @@ trait Pickler[A] {
 
   /** Converts this pickler into a tapir JSON [[JsonCodec]], combining the derived schema with the derived jsoniter-scala codec.
     *
-    * Decoding uses the jsoniter-scala `ReaderConfig` given in scope, if any.
+    * Decoding uses the jsoniter-scala `ReaderConfig` given in scope, if any, and encoding the `WriterConfig`.
     */
-  final def toCodec(using readerConfig: ReaderConfig = Pickler.defaultReaderConfig): JsonCodec[A] =
-    internal.runtime.PicklerUtils.toTapirCodec(codec, schema, readerConfig)
+  final def toCodec(using
+      readerConfig: ReaderConfig = Pickler.defaultReaderConfig,
+      writerConfig: WriterConfig = WriterConfig
+  ): JsonCodec[A] =
+    internal.runtime.PicklerUtils.toTapirCodec(codec, schema, readerConfig, writerConfig)
 
   /** A pickler for `Option[A]`: the schema is marked optional, `None` is written as `null`. */
   final def asOption: Pickler[Option[A]] =

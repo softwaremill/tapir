@@ -54,6 +54,20 @@ object PropertyFixtures {
   )
   case class MultipleParameterLists(a: Int)(val b: String)
   case class WithJavaEnums(day: DayOfWeek, unit: TimeUnit)
+  case class Numbers(
+      b: Byte,
+      s: Short,
+      i: Int,
+      l: Long,
+      f: Float,
+      d: Double,
+      bd: BigDecimal,
+      bi: BigInt,
+      jbd: java.math.BigDecimal,
+      jbi: java.math.BigInteger
+  )
+  case class ArrayHolder(ints: Array[Int], bytes: Array[Byte], items: Array[Fixtures.FlatClass])
+  case class GenericBox[A](value: A, values: List[A])
   sealed trait Opt[+A]
   case class Present[A](value: A) extends Opt[A]
   case object Absent extends Opt[Nothing]
@@ -140,6 +154,10 @@ object Generators {
   given Arbitrary[ClassWithValues] = Arbitrary(
     for (id <- Gen.uuid; name <- genString; age <- Arbitrary.arbitrary[Int]) yield ClassWithValues(UserId(id), UserName(name), age)
   )
+  given Arbitrary[CodecFixtures.ClassWithSomeDefault] = Arbitrary(
+    for (c <- Gen.option(Arbitrary.arbitrary[Int]); n <- Gen.option(genString); id <- Arbitrary.arbitrary[Int])
+      yield CodecFixtures.ClassWithSomeDefault(c, n, id)
+  )
   given Arbitrary[ClassWithScalaDefault] = Arbitrary(for (a <- genString; b <- genString) yield ClassWithScalaDefault(a, b))
 
   given Arbitrary[ErrorCode] = Arbitrary(
@@ -194,4 +212,34 @@ object Generators {
         yield MutualB(a0, id)
     a(3)
   }
+
+  // Finite values only: JSON has no NaN or infinity. Decimals within jsoniter's default precision (34 digits), which rounds longer ones.
+  private val genDecimal: Gen[BigDecimal] =
+    Gen.zip(Arbitrary.arbitrary[Long], Gen.choose(-5, 5)).map { case (unscaled, scale) => BigDecimal(unscaled, scale) }
+  given Arbitrary[Numbers] = Arbitrary(
+    for {
+      b <- Arbitrary.arbitrary[Byte]
+      s <- Arbitrary.arbitrary[Short]
+      i <- Arbitrary.arbitrary[Int]
+      l <- Arbitrary.arbitrary[Long]
+      f <- Gen.chooseNum(Float.MinValue, Float.MaxValue)
+      d <- Gen.chooseNum(Double.MinValue, Double.MaxValue)
+      bd <- genDecimal
+      bi <- Arbitrary.arbitrary[Long].map(BigInt(_) * BigInt(Long.MaxValue))
+      jbd <- genDecimal
+      jbi <- Arbitrary.arbitrary[Long].map(java.math.BigInteger.valueOf)
+    } yield Numbers(b, s, i, l, f, d, bd, bi, jbd.bigDecimal, jbi)
+  )
+  given Arbitrary[ArrayHolder] = Arbitrary(
+    for {
+      ints <- Gen.containerOf[Array, Int](Arbitrary.arbitrary[Int])
+      bytes <- Gen.containerOf[Array, Byte](Arbitrary.arbitrary[Byte])
+      items <- Gen.containerOf[Array, FlatClass](Arbitrary.arbitrary[FlatClass])
+    } yield ArrayHolder(ints, bytes, items)
+  )
+  given [A: Arbitrary]: Arbitrary[GenericBox[A]] = Arbitrary(
+    for (value <- Arbitrary.arbitrary[A]; values <- Gen.listOf(Arbitrary.arbitrary[A])) yield GenericBox(value, values)
+  )
+  given Arbitrary[StatusOk] = Arbitrary(Arbitrary.arbitrary[Int].map(StatusOk(_)))
+  given Arbitrary[StatusInternalError.type] = Arbitrary(Gen.const(StatusInternalError))
 }

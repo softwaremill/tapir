@@ -1,7 +1,7 @@
 package sttp.tapir.json.pickler
 
 import com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec
-import sttp.tapir.{Schema, Validator}
+import sttp.tapir.{Schema, SchemaType, Validator}
 import sttp.tapir.json.pickler.internal.runtime.{CodecCombinators, PicklerFactories}
 
 /** Builder returned by [[Pickler.derivedEnumeration]]: a pickler for an enumeration (a sealed hierarchy or `enum` whose cases are all
@@ -28,6 +28,19 @@ final class CreateDerivedEnumerationPickler[T] private[pickler] (
     val codec = CodecCombinators.stringEnum(values, encode)
     // The validator keeps the schema's name, as the default one does: the OpenAPI interpreter uses it to emit a named component.
     val schema = defaultSchema.copy(validator = Validator.enumeration(values, (v: T) => Some(encode(v)), defaultSchema.name))
+    PicklerFactories.instance(schema, codec)
+  }
+
+  /** Each case is rendered as the number given by `encode`, in the JSON and in the documentation alike (an integer schema). `encode` must
+    * give distinct numbers to distinct cases; a collision fails immediately, not on first decode.
+    */
+  def customIntBased(encode: T => Int): Pickler[T] = {
+    val codec = CodecCombinators.intEnum(values, encode)
+    val schema = defaultSchema.copy(
+      schemaType = SchemaType.SInteger[T](),
+      format = Some("int32"),
+      validator = Validator.enumeration(values, (v: T) => Some(encode(v)), defaultSchema.name)
+    )
     PicklerFactories.instance(schema, codec)
   }
 }

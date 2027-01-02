@@ -106,7 +106,16 @@ object SchemaJsonAgreement {
             }
           case other => List(s"$path: expected a string for SString, got ${kind(other)}")
         }
-      case SInteger() | SNumber() =>
+      case SInteger() =>
+        j match {
+          case ujson.Num(n) if n.isWhole =>
+            enumerations(s.validator).flatMap { e =>
+              val allowed = e.possibleValues.map(v => e.encode.flatMap(_.apply(v)).map(_.toString).getOrElse(v.toString))
+              if (allowed.contains(n.toLong.toString)) Nil else List(s"$path: $n is not one of the documented enumeration values $allowed")
+            }
+          case other => List(s"$path: expected an integer, got $other")
+        }
+      case SNumber() =>
         j match {
           case _: ujson.Num => Nil
           case other        => List(s"$path: expected a number, got ${kind(other)}")
@@ -123,6 +132,42 @@ object SchemaJsonAgreement {
           case _: ujson.Str => Nil
           case other        => List(s"$path: expected a string, got ${kind(other)}")
         }
+    }
+
+  /** `json` without one field that `schema` documents as optional, once for every such field written in it, at any depth. */
+  def withoutOneOptionalField(schema: Schema[?], json: ujson.Value): List[ujson.Value] =
+    omissions(schema, json, collectNamed(schema, Map.empty))
+
+  private def omissions(s: Schema[?], j: ujson.Value, named: Map[SName, Schema[?]]): List[ujson.Value] =
+    (s.schemaType, j) match {
+      case (SRef(name), _)                          => named.get(name).toList.flatMap(omissions(_, j, named))
+      case (o: SOption[?, ?], _) if j != ujson.Null => omissions(o.element, j, named)
+      case (p: SProduct[?], obj: ujson.Obj)         =>
+        p.fields.flatMap { field =>
+          val name = field.name.encodedName
+          obj.value.get(name).toList.flatMap { value =>
+            val own = if (field.schema.isOptional) List(ujson.Obj.from(obj.value.toList.filterNot(_._1 == name))) else Nil
+            own ++ omissions(field.schema, value, named).map(nested =>
+              ujson.Obj.from(obj.value.toList.map {
+                case (`name`, _) => name -> nested
+                case other       => other
+              })
+            )
+          }
+        }
+      case (c: SCoproduct[?], obj: ujson.Obj) =>
+        c.discriminator.flatMap(d => obj.value.get(d.name.encodedName)) match {
+          case Some(ujson.Str(value)) =>
+            c.discriminator.flatMap(_.mapping.get(value)).flatMap(ref => c.subtypes.find(_.name.contains(ref.name))).toList.flatMap { sub =>
+              omissions(sub, j, named)
+            }
+          case _ => Nil
+        }
+      case (a: SArray[?, ?], arr: ujson.Arr) =>
+        arr.value.toList.zipWithIndex.flatMap { case (element, i) =>
+          omissions(a.element, element, named).map(nested => ujson.Arr.from(arr.value.toList.updated(i, nested)))
+        }
+      case _ => Nil
     }
 
   private val Rfc3339Date = """\d{4}-\d{2}-\d{2}""".r

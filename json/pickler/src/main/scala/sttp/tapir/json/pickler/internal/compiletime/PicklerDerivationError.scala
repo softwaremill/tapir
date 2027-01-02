@@ -36,7 +36,8 @@ private[pickler] object PicklerDerivationError {
   def configurationNotStatic(configExpr: String, reason: String): PicklerDerivationError = PicklerDerivationError(
     s"""The PicklerConfiguration must be known at compile time, but `$configExpr` could not be evaluated: $reason
        |Define it as an `inline given`, built from `PicklerConfiguration.default` and its `with*` methods.
-       |Functions passed to `withToEncodedName` must be single expressions, without `match` or `if`, e.g. `_.toUpperCase`.""".stripMargin
+       |Functions passed to it (e.g. to `withToEncodedName`) may use the name and library code, but not values or methods defined in the
+       |same module.""".stripMargin
   )
 
   /** A function from the `PicklerConfiguration` (`toEncodedName`, `toDiscriminatorValue`) was evaluated at compile time but threw. The
@@ -44,14 +45,7 @@ private[pickler] object PicklerDerivationError {
     */
   def configurationFunctionFailed(function: String, input: String, cause: Throwable): PicklerDerivationError = {
     val root = Iterator.iterate(cause)(_.getCause).takeWhile(_ != null).toList.last
-    // Hearth's evaluator reports its reasons through a private `ControlThrowable` case class with no message; being a
-    // case class, it is still a `Product`, which is how the reasons are recovered.
-    val detail = Option(root.getMessage)
-      .orElse(root match {
-        case p: Product => Some(p.productIterator.mkString("; "))
-        case _          => None
-      })
-      .getOrElse(root.getClass.getSimpleName)
+    val detail = Option(root.getMessage).getOrElse(root.getClass.getSimpleName)
     PicklerDerivationError(
       s"""The PicklerConfiguration's `$function` could not be evaluated at compile time for `$input`: $detail
          |Names are computed during derivation, so the function has to be evaluable there: keep it to calls on the name and on library
@@ -94,6 +88,14 @@ private[pickler] object PicklerDerivationError {
     s"""Found a JsonValueCodec[$typeName] in scope ($codecExpr), but no Pickler[$typeName].
        |A codec on its own would be used for the JSON while the Schema is still derived from the class, so the two
        |could disagree. Provide a `given Pickler[$typeName]` instead (it carries both), or remove the codec.""".stripMargin
+  )
+
+  /** The schema of a type derived from its structure cannot be replaced on its own: the codec would still write the structure. */
+  def schemaWithoutPickler(typeName: String, schemaExpr: String): PicklerDerivationError = PicklerDerivationError(
+    s"""Found a Schema[$typeName] in scope ($schemaExpr), but no Pickler[$typeName].
+       |The Schema would not be used: $typeName is documented from its structure, as the codec writes it. To customise the
+       |documentation, use annotations (e.g. @description), or provide a `given Pickler[$typeName]` built with
+       |Pickler.fromSchemaAndCodec, which carries both halves. Otherwise remove the Schema.""".stripMargin
   )
 
   /** jsoniter writes a tuple as a JSON array while tapir has no array-of-heterogeneous-elements schema (a case-class reading would document

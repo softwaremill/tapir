@@ -1,6 +1,6 @@
 package sttp.tapir.json.pickler.internal.runtime
 
-import com.github.plokhotnyuk.jsoniter_scala.core.{readFromArrayReentrant, JsonReader, JsonValueCodec, JsonWriter}
+import com.github.plokhotnyuk.jsoniter_scala.core.{readFromArrayReentrant, JsonReader, JsonValueCodec, JsonWriter, ReaderConfig}
 import sttp.tapir.json.pickler.Pickler
 
 import scala.collection.Factory
@@ -98,12 +98,31 @@ object CodecCombinators {
       }
     }
 
+  // jsoniter gives a codec no access to the configuration of the reader it decodes from, while `either` has to start readers of its own.
+  // Thread-local, since the decoding of one value runs on one thread.
+  private val nestedReaderConfig = new ThreadLocal[ReaderConfig]
+
+  /** `codec`, whose nested readers (those of [[either]]) use `config`. */
+  def decodingNestedWith[T](config: ReaderConfig, codec: JsonValueCodec[T]): JsonValueCodec[T] = new JsonValueCodec[T] {
+    def nullValue: T = codec.nullValue
+    def decodeValue(in: JsonReader, default: T): T = {
+      val previous = nestedReaderConfig.get()
+      nestedReaderConfig.set(config)
+      try codec.decodeValue(in, default)
+      finally nestedReaderConfig.set(previous)
+    }
+    def encodeValue(x: T, out: JsonWriter): Unit = codec.encodeValue(x, out)
+  }
+
   /** Untagged: a `Left` is written as the bare left value, a `Right` as the bare right value. Decoding tries the right codec first and
     * falls back to the left one — the convention of tapir core's `Codec.eitherRight`, and the only encoding that agrees with core's
     * `Schema.schemaForEither` (a coproduct with no discriminator).
     *
     * The value is read as raw bytes and re-parsed rather than decoded with `setMark`/`rollbackToMark`, because jsoniter does not allow
     * marks to nest and a generated coproduct codec uses one itself (`requireDiscriminatorFirst(false)`).
+    *
+    * The value is re-read with the `ReaderConfig` of the enclosing decoding when it was set with [[decodingNestedWith]] (as the tapir
+    * codecs of picklers do), with `Pickler.defaultReaderConfig` otherwise.
     *
     * Any non-fatal failure of the right codec (not only a `JsonReaderException`: a user codec may throw anything) falls back to the left
     * one. If both fail, the *right* failure is reported, since `Right` is the side the encoding is expected to be.
@@ -113,10 +132,11 @@ object CodecCombinators {
       def nullValue: Either[A, B] = null
       def decodeValue(in: JsonReader, default: Either[A, B]): Either[A, B] = {
         val raw = in.readRawValAsBytes()
-        try Right(readFromArrayReentrant(raw, Pickler.defaultReaderConfig)(using right))
+        val config = Option(nestedReaderConfig.get()).getOrElse(Pickler.defaultReaderConfig)
+        try Right(readFromArrayReentrant(raw, config)(using right))
         catch {
           case NonFatal(rightFailure) =>
-            try Left(readFromArrayReentrant(raw, Pickler.defaultReaderConfig)(using left))
+            try Left(readFromArrayReentrant(raw, config)(using left))
             catch { case NonFatal(_) => throw rightFailure }
         }
       }
@@ -126,16 +146,55 @@ object CodecCombinators {
       }
     }
 
-  /** A bare string per value, chosen by `encode`; decoding uses the reverse mapping, built once. */
-  def stringEnum[T](values: List[T], encode: T => String): JsonValueCodec[T] = {
-    val encoded: Map[T, String] = values.map(v => v -> encode(v)).toMap
-    val decoded: Map[String, T] = encoded.map(_.swap)
+  /** A singleton on its own, as an object without fields: what its schema (an `SProduct` without fields) documents. The fields of a read
+    * object are skipped, as jsoniter does for unknown fields.
+    */
+  def singleton[T](value: T): JsonValueCodec[T] = new JsonValueCodec[T] {
+    def nullValue: T = null.asInstanceOf[T]
+    def decodeValue(in: JsonReader, default: T): T =
+      if (in.isNextToken('{')) {
+        in.rollbackToken()
+        in.skip()
+        value
+      } else in.readNullOrTokenError(default, '{')
+    def encodeValue(x: T, out: JsonWriter): Unit = {
+      out.writeObjectStart()
+      out.writeObjectEnd()
+    }
+  }
+
+  /** Whether every value is `None`: the `Option` defaults of a case class, which decide how its `None`s are written. */
+  def allNone(defaults: List[Any]): Boolean = defaults.forall(_ == None)
+
+  /** `value -> encode(value)` for every value, failing if two values share an encoding. */
+  private def injective[T, E](values: List[T], encode: T => E): (Map[T, E], Map[E, T]) = {
+    val encoded: Map[T, E] = values.map(v => v -> encode(v)).toMap
+    val decoded: Map[E, T] = encoded.map(_.swap)
     if (decoded.size != encoded.size) {
-      val duplicates = encoded.groupMap(_._2)(_._1).collect { case (s, vs) if vs.size > 1 => s"'$s' <- ${vs.mkString(", ")}" }
+      val duplicates = encoded.groupMap(_._2)(_._1).collect { case (e, vs) if vs.size > 1 => s"'$e' <- ${vs.mkString(", ")}" }
       throw new IllegalArgumentException(
-        s"Enumeration encoding is not injective, several values share a string: ${duplicates.mkString("; ")}"
+        s"Enumeration encoding is not injective, several values share an encoding: ${duplicates.mkString("; ")}"
       )
     }
+    (encoded, decoded)
+  }
+
+  /** A number per value, chosen by `encode`; decoding uses the reverse mapping, built once. */
+  def intEnum[T](values: List[T], encode: T => Int): JsonValueCodec[T] = {
+    val (encoded, decoded) = injective(values, encode)
+    new JsonValueCodec[T] {
+      def nullValue: T = null.asInstanceOf[T]
+      def decodeValue(in: JsonReader, default: T): T = {
+        val i = in.readInt()
+        decoded.getOrElse(i, in.decodeError(s"illegal enum value $i"))
+      }
+      def encodeValue(x: T, out: JsonWriter): Unit = out.writeVal(encoded(x))
+    }
+  }
+
+  /** A bare string per value, chosen by `encode`; decoding uses the reverse mapping, built once. */
+  def stringEnum[T](values: List[T], encode: T => String): JsonValueCodec[T] = {
+    val (encoded, decoded) = injective(values, encode)
     new JsonValueCodec[T] {
       def nullValue: T = null.asInstanceOf[T]
       def decodeValue(in: JsonReader, default: T): T = {
