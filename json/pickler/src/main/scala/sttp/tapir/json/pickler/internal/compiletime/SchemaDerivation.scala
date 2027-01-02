@@ -193,7 +193,7 @@ private[pickler] trait SchemaDerivation {
     }.void
 
   private lazy val tapirSchemaDerivation: List[UntypedMethod] =
-    UntypedType.fromTyped(using Type.of[Schema.type]).unsortedMethodsNamed("derivedSchema")
+    Method.select(using Type.of[Schema.type]).named("derivedSchema").toUntypedList
 
   /** A `given Schema[A]` with no `given Pickler[A]`, for a type whose schema is derived from its structure, is refused.
     *

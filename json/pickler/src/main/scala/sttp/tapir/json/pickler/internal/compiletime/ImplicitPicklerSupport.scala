@@ -31,7 +31,7 @@ private[pickler] trait ImplicitPicklerSupport { this: MacroCommons & PlatformSup
   private def PicklerOf[A: Type]: Type[Pickler[A]] = Type.of[Pickler[A]]
 
   private lazy val autoDerivation: List[UntypedMethod] =
-    UntypedType.fromTyped(using Type.of[auto.type]).unsortedMethodsNamed("picklerForType")
+    Method.select(using Type.of[auto.type]).named("picklerForType").toUntypedList
 
   /** The user pickler to use for a nested `A`: none for excluded types, subtypes of a sealed hierarchy, or derived picklers referring back
     * to an excluded type.
